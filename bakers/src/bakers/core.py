@@ -81,9 +81,11 @@ def _llamar(c: httpx.Client, cfg: dict, mensaje: str | list[dict], esquema: type
             "json_schema": {"name": esquema.__name__, "schema": esquema.model_json_schema()},
         },
     }
+    # Solo el chat puede ir por Wicker (prioridad); estado, descargas, embeddings y audio siguen en BAKERS_URL.
+    chat = os.environ.get("BAKERS_CHAT_URL", "").rstrip("/") + "/v1/chat/completions"
     for _ in range(INTENTOS):
         try:
-            r = c.post("/v1/chat/completions", json=cuerpo)
+            r = c.post(chat, json=cuerpo)
         except httpx.HTTPError as e:
             raise BakerError(f"Sin conexión con llama-swap en {c.base_url}: {e!r}") from e
         if r.is_error and "no model id" in r.text:

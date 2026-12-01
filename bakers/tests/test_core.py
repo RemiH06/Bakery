@@ -120,6 +120,31 @@ def test_rechaza_antes_de_llamar(llama, tmp_path, monkeypatch):
     assert recibidos == []
 
 
+def test_chat_va_a_bakers_chat_url_y_lo_demas_a_bakers_url(monkeypatch, tmp_path):
+    vistos = []
+
+    def handler(req):
+        vistos.append((req.url.host, req.url.path, req.headers["authorization"]))
+        if req.url.path == "/v1/embeddings":
+            return httpx.Response(200, json={"data": [{"index": 0, "embedding": [0.0]}]})
+        return httpx.Response(200, json=respuesta({"resumen": "ok", "puntos": [], "alertas": []}))
+
+    monkeypatch.setenv("BAKERS_URL", "http://llama-swap")
+    monkeypatch.setenv("BAKERS_CHAT_URL", "http://wicker/")
+    monkeypatch.setenv("BAKERS_API_KEY", "llave")
+    real = httpx.Client
+    monkeypatch.setattr(httpx, "Client", lambda **kw: real(**kw, transport=httpx.MockTransport(handler)))
+    monkeypatch.setattr(core, "LOG", tmp_path / "log.jsonl")
+    archivo = tmp_path / "a.txt"
+    archivo.write_text("x", encoding="utf-8")
+
+    core.bake("resumidor", "t", [str(archivo)])
+    core.embeber(["x"])
+
+    assert vistos == [("wicker", "/v1/chat/completions", "Bearer llave"),
+                      ("llama-swap", "/v1/embeddings", "Bearer llave")]
+
+
 def test_marcha_ninguna_da_error_claro(monkeypatch, tmp_path):
     def handler(req):
         return httpx.Response(400, json={"error": {"message": "no model id could be identified"}})
