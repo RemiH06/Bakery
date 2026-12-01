@@ -33,8 +33,8 @@ if [ ! -x llama-swap/llama-swap ]; then
 fi
 
 # Llaves de API: aleatorias, una sola vez, legibles solo por esta cuenta. Una por cliente, para revocar solo la que
-# se filtre (Aerilate y la Pi pública). Mismo formato que las de Windows.
-for llave in api-key.txt api-key-pi.txt; do
+# se filtre (Aerilate, la Pi pública y el Open WebUI de externos de Wicker). Mismo formato que las de Windows.
+for llave in api-key.txt api-key-pi.txt api-key-externos.txt; do
     if [ ! -f "$llave" ]; then
         (umask 077; printf 'sk-%s' "$(head -c 36 /dev/urandom | base64 | tr '+/' '-_')" > "$llave")
     fi

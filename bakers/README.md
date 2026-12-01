@@ -148,6 +148,9 @@ Descarga llama-swap v264 para la arquitectura de la máquina (`amd64` o `arm64`,
 cd bakers; uv sync
 setx BAKERS_URL "https://<nombre de Pixilate en Tailscale>:8090"
 setx BAKERS_API_KEY "<contenido de ~\bakers\api-key.txt en Pixilate>"
+# Opcional: el chat pasa por un proxy con prioridad compatible con OpenAI; estado, descargas, embeddings
+# y audio siguen yendo a BAKERS_URL. Para volver al directo: REG delete HKCU\Environment /F /V BAKERS_CHAT_URL
+setx BAKERS_CHAT_URL "https://<nombre de Pixilate en Tailscale>:8063"
 # terminal nueva para que lleguen las variables
 claude mcp add --scope user bakers -- uv run --project "<ruta a 29.Bakery\bakers>" bakers-mcp
 ```
@@ -196,7 +199,7 @@ ssh pixilate 'wsl -d Debian -- docker cp bakers-webui-open-webui-1:/tmp/webui-re
 ## Seguridad
 
 - llama-swap y cada llama-server escuchan solo en `127.0.0.1`; afuera solo llega `tailscale serve`, que exige estar en el tailnet. La ACL deja a los invitados solo en el 443.
-- Sin `Authorization: Bearer <llave>` llama-swap no responde. Una llave por cliente: `api-key.txt` (Aerilate) y `api-key-pi.txt` (frambuesa-yi, la Pi pública), ninguna en el repo. Si una se filtra, borrar solo ese archivo y volver a correr el setup; la otra sigue igual.
+- Sin `Authorization: Bearer <llave>` llama-swap no responde. Una llave por cliente: `api-key.txt` (Aerilate), `api-key-pi.txt` (frambuesa-yi, la Pi pública) y `api-key-externos.txt` (el Open WebUI de externos de `63.Wicker`), ninguna en el repo. Si una se filtra, borrar solo ese archivo y volver a correr el setup; las demás siguen igual.
 - La ACL de Tailscale deja a `tag:publico` (frambuesa-yi) llegar a Pixilate solo en el 8090, con pruebas en la política que lo verifican al guardar.
 - Cortar todo: `ssh pixilate "tailscale serve --https=8090 off"`.
 - Las llaves solo las lee la cuenta del servicio: `chmod 600` en Debian; en Windows, `icacls` con `EQUIPO\cuenta`: si la cuenta se llama igual que el equipo, el nombre a secas resuelve al equipo.

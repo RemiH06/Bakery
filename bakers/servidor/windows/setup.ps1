@@ -29,7 +29,8 @@ if (-not (Get-Command uv -EA SilentlyContinue)) {
 $uv = (Get-Command uv).Source  # ruta completa: la tarea S4U no garantiza el PATH de la sesión
 
 # Llaves de API: aleatorias, una sola vez, legibles solo por esta cuenta. Una por cliente, para revocar
-# solo la que se filtre: Aerilate y la Pi pública (frambuesa-yi, `tag:publico` en Tailscale).
+# solo la que se filtre: Aerilate, la Pi pública (frambuesa-yi, `tag:publico` en Tailscale) y el Open WebUI
+# de externos (63.Wicker), que entra por la entrada baja de Wicker.
 function Llave($key) {
     if (-not (Test-Path $key)) {
         $bytes = [byte[]]::new(36)
@@ -43,6 +44,8 @@ $key = "$root\api-key.txt"
 $keyPi = "$root\api-key-pi.txt"
 Llave $key
 Llave $keyPi
+$keyExt = "$root\api-key-externos.txt"
+Llave $keyExt
 
 # Las llaves entran por variable de entorno del proceso, no por argumento (los argumentos se ven en el administrador de tareas).
 # Los binarios también: llama-swap.yaml es común a Windows y Linux y los toma de ahí.
@@ -50,6 +53,7 @@ Llave $keyPi
 # satura y un juego bajaba de 120 a 40 FPS (1.0n). Sin juego no cuesta nada: la CPU libre se usa igual.
 $cmd = "(Get-Process -Id `$PID).PriorityClass = 'BelowNormal'; " +
     "`$env:BAKERS_API_KEY = Get-Content '$key' -Raw; `$env:BAKERS_API_KEY_PI = Get-Content '$keyPi' -Raw; " +
+    "`$env:BAKERS_API_KEY_EXTERNOS = Get-Content '$keyExt' -Raw; " +
     "`$env:BAKERS_LLAMA_SERVER = 'llama.cpp/llama-server.exe'; `$env:BAKERS_PRISM_SERVER = 'llama.cpp-prism/llama-server.exe'; " +
     "`$env:BAKERS_WHISPER_SERVER = 'whisper.cpp/Release/whisper-server.exe'; " +
     ".\llama-swap\llama-swap.exe -config '$config' -listen 127.0.0.1:8090 -watch-config"

@@ -12,7 +12,7 @@ Environment=BAKERS_LLAMA_SERVER=@LLAMA@
 Environment=BAKERS_PRISM_SERVER=@PRISM@
 Environment=BAKERS_WHISPER_SERVER=@WHISPER@
 # Las llaves entran por variable de entorno, no por argumento (los argumentos los ve cualquiera con ps)
-ExecStart=/bin/sh -c 'BAKERS_API_KEY="$$(cat api-key.txt)" BAKERS_API_KEY_PI="$$(cat api-key-pi.txt)" exec ./llama-swap/llama-swap -config "@SERVIDOR@/llama-swap.yaml" -listen 127.0.0.1:@PUERTO@ -watch-config'
+ExecStart=/bin/sh -c 'BAKERS_API_KEY="$$(cat api-key.txt)" BAKERS_API_KEY_PI="$$(cat api-key-pi.txt)" BAKERS_API_KEY_EXTERNOS="$$(cat api-key-externos.txt)" exec ./llama-swap/llama-swap -config "@SERVIDOR@/llama-swap.yaml" -listen 127.0.0.1:@PUERTO@ -watch-config'
 Restart=always
 RestartSec=5
 # Prioridad baja, que heredan los llama-server: en una máquina compartida no le quita CPU a lo demás, y en una
