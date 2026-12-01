@@ -3,7 +3,7 @@ import argparse
 import json
 import sys
 
-from . import chat, clases, cola, core, panel, reel
+from . import archivo, chat, clases, cola, core, panel, reel
 
 
 def main() -> None:
@@ -41,6 +41,9 @@ def main() -> None:
     cp.add_argument("--bandeja", help="carpeta para los textos pegados sin enlaces (poemas, ideas), tal cual")
     cp.add_argument("--notas", help="carpeta de las notas de inspiración, para el explorador")
     cp.add_argument("--doll", help="python del entorno de Doll, para buscar y preguntar en la inspo con Doll")
+    ar = sub.add_parser("archivar", help="copia en la Wayback Machine de los enlaces de unas notas o dados a mano")
+    ar.add_argument("urls", nargs="*", help="enlaces sueltos")
+    ar.add_argument("-c", "--carpeta", help="carpeta de notas .md: archiva los enlaces que citen")
     ch = sub.add_parser("chat", help="Baker de atención a clientes: probar, ver escaladas, evaluar")
     chs = ch.add_subparsers(dest="accion", required=True)
     chs.add_parser("hablar", help="conversación nueva en la terminal (vacío o Ctrl+C para salir)").add_argument(
@@ -66,6 +69,10 @@ def main() -> None:
                    "analizar": lambda: cola.analizar(a.destino, a.lote, a.modelo, a.min_libre, a.clases),
                    "reclasificar": lambda: cola.reclasificar(a.destino, a.clases, a.revisar), "estado": cola.estado,
                    "reintentar": lambda: cola.reintentar(a.tipo)}[a.accion]()
+        elif a.cmd == "archivar":
+            if not a.urls and not a.carpeta:
+                ap.error("archivar pide enlaces o --carpeta")
+            res = archivo.archivar(a.urls, a.carpeta)
         elif a.cmd == "chat":
             if a.accion == "hablar":
                 return _hablar(a.producto)
