@@ -115,7 +115,9 @@ Los Bakers piden el modelo virtual `principal`; el perfil activo de llama-swap d
 | `media` | `qwen`, expertos en RAM | ~3.8 GB con el escritorio (3.35 propios) | hasta ~7.9 GB |
 | `ninguna` | nada: el Baker responde error y Claude delega en otro lado | 0 | lo que sea |
 
-`whisper`, `vision`, `abliterado`, `bonsai-abliterado`, `vision-abliterado` y `qwen-gpu` no son marchas, pero su VRAM cuenta como nuestra, no como de un juego. Baja al momento, sube solo tras un minuto cabiendo y descarga un modelo que ya no cabe solo cuando no está respondiendo. Probar sin abrir un juego: `uv run servidor/vigilante.py --extra 3000 --duracion 30` en el servidor simula 3 GB ocupados (si el vigilante del servicio sigue corriendo, la vuelve a subir al instante: para una prueba limpia, detenerlo antes). Es para una máquina compartida con juegos; en un servidor dedicado sobra y basta la marcha `alta` fija.
+Un segundo ID virtual, `polymath`, es el chat sin rechazos de los externos (el Open WebUI de externos de Wicker, por su entrada baja): `abliterado-32k` (el `abliterado` con el contexto y el reparto de `qwen`) en `alta` y `media`, nada en `ninguna`. Se descarga al bajar a `ninguna`, igual que `qwen`.
+
+`whisper`, `vision`, `abliterado`, `abliterado-32k`, `bonsai-abliterado`, `vision-abliterado` y `qwen-gpu` no son marchas, pero su VRAM cuenta como nuestra, no como de un juego. Baja al momento, sube solo tras un minuto cabiendo y descarga un modelo que ya no cabe solo cuando no está respondiendo. Probar sin abrir un juego: `uv run servidor/vigilante.py --extra 3000 --duracion 30` en el servidor simula 3 GB ocupados (si el vigilante del servicio sigue corriendo, la vuelve a subir al instante: para una prueba limpia, detenerlo antes). Es para una máquina compartida con juegos; en un servidor dedicado sobra y basta la marcha `alta` fija.
 
 ## Servidor (una vez)
 

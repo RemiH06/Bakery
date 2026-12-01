@@ -19,6 +19,8 @@ apiKeys:
 
 # Marchas: los Bakers piden el ID virtual `principal` y el perfil activo decide qué modelo lo atiende.
 # vigilante.py cambia de perfil según la VRAM libre; al arrancar (o recargar) se empieza en `alta`.
+# `polymath` es el chat sin rechazos para externos (Open WebUI de 63.Wicker, entrada baja): el mismo modelo
+# en `alta` y `media`, porque cabe donde cabe `qwen`; en `ninguna`, nada.
 hooks:
   on_startup:
     profile: "alta"
@@ -28,14 +30,17 @@ profiles:
     description: "GPU libre: Bonsai completo en VRAM"
     pins:
       "principal": "bonsai"
+      "polymath": "abliterado-32k"
   "media":
     description: "Algo más usa la GPU (un juego): Qwen con expertos en RAM"
     pins:
       "principal": "qwen"
+      "polymath": "abliterado-32k"
   "ninguna":
     description: "Ni Qwen cabe: los Bakers responden error y Claude delega en otro lado"
     pins:
       "principal": ~
+      "polymath": ~
 
 macros:
   # Binarios: cambian de ruta y extensión por plataforma, así que los pone el setup de cada una como variable de
@@ -79,6 +84,15 @@ models:
       ${llama} ${comunes}
       -m models/Huihui-Qwen3.6-35B-A3B-abliterated-Q4_K.gguf -ngl 99 -ncmoe 99
       -c 131072 -b 4096 -ub 4096
+    ttl: 600
+
+  # `abliterado` con el reparto y el contexto de `qwen` (32k de `comunes`, -ub 2048): ~3.6 GB de VRAM, así que
+  # cabe en `media`. Lo atiende `polymath` (ver profiles); 128k no hacen falta en un chat y no cabrían jugando.
+  "abliterado-32k":
+    name: "Huihui Qwen3.6 35B-A3B abliterated Q4_K, 32k"
+    cmd: |
+      ${llama} ${comunes}
+      -m models/Huihui-Qwen3.6-35B-A3B-abliterated-Q4_K.gguf -ngl 99 -ncmoe 99 -b 2048 -ub 2048
     ttl: 600
 
   # Bonsai abliterado (huihui-ai, capas 22 a 52; el autor lo marca "test/validation"). Pide el fork de

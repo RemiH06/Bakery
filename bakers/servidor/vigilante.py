@@ -37,8 +37,11 @@ MARCHAS = [
     {"perfil": "ninguna", "modelo": None, "vram": 0, "ram": 0},
 ]
 # Modelos fuera de las marchas (se piden por nombre): su VRAM también es nuestra, no de un juego
-FUERA = {"abliterado": 6900, "bonsai-abliterado": 8900, "whisper": 1500, "vision": 4700, "vision-abliterado": 4700,
-         "qwen-gpu": 11200}
+FUERA = {"abliterado": 6900, "abliterado-32k": 3600, "bonsai-abliterado": 8900, "whisper": 1500, "vision": 4700,
+         "vision-abliterado": 4700, "qwen-gpu": 11200}
+# Marcha más baja en la que cada modelo cabe: por debajo de ella se descarga igual que el de la marcha.
+# Los de las marchas, la suya; `abliterado-32k` (lo que atiende `polymath`) cabe donde `qwen`.
+HASTA = {m["modelo"]: i for i, m in enumerate(MARCHAS) if m["modelo"]} | {"abliterado-32k": 1}
 SERVIDORES = {"llama-server", "llama-server.exe", "whisper-server", "whisper-server.exe"}
 MARGEN = 1024      # MiB de VRAM libres para que lo demás (el juego) no se quede corto
 MARGEN_RAM = 2048  # lo mismo en RAM
@@ -81,7 +84,6 @@ def ciclo(extra: int, extra_ram: int, cabe_desde: dict) -> None:
     usado, total = vram()
     corriendo = api("/running")["running"]
     modelos = {c["model"] for c in corriendo}
-    cargado = next((m for m in MARCHAS if m["modelo"] in modelos), None)
     # Lo que usa todo lo demás: el total menos lo que ocupan nuestros modelos cargados
     por_modelo = {m["modelo"]: m["vram"] for m in MARCHAS if m["modelo"]} | FUERA
     otros = usado + extra - sum(por_modelo.get(m, 0) for m in modelos)
@@ -109,11 +111,11 @@ def ciclo(extra: int, extra_ram: int, cabe_desde: dict) -> None:
             f"RAM libre {int(ram_libre)} MiB)")
 
     # Un modelo por encima de la marcha permitida se descarga, pero nunca a media respuesta
-    if cargado and MARCHAS.index(cargado) < nuevo:
-        proxy = next(c["proxy"] for c in corriendo if c["model"] == cargado["modelo"])
-        if not any(s.get("is_processing") for s in api("/slots", base=proxy, auth=False)):
-            api(f"/api/models/unload/{cargado['modelo']}", "POST")
-            log(f"descargado {cargado['modelo']}")
+    for c in corriendo:
+        if HASTA.get(c["model"], len(MARCHAS)) < nuevo:
+            if not any(s.get("is_processing") for s in api("/slots", base=c["proxy"], auth=False)):
+                api(f"/api/models/unload/{c['model']}", "POST")
+                log(f"descargado {c['model']}")
 
 
 def main() -> None:
