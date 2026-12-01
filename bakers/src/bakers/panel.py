@@ -1,5 +1,5 @@
-"""Panel de control de Bakery, solo para el tailnet: explorador de la inspo y la bandeja, y la cola (estado con
-todos los detalles y una caja para pegar enlaces). Un texto pegado sin ningún enlace (un poema, un aforismo, una
+"""Panel de control de Bakery, solo para el tailnet: explorador de la inspo y la bandeja, la cola (estado con
+todos los detalles y una caja para pegar enlaces), las máquinas y Wicker (por `wicker.py`). Un texto pegado sin ningún enlace (un poema, un aforismo, una
 idea) no va a la cola: se guarda tal cual en la bandeja.
 
 Escucha en 127.0.0.1 y lo publica `tailscale serve`, que agrega `Tailscale-User-Login` con quien entra: sin ese
@@ -19,7 +19,7 @@ from importlib.resources import files
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from . import agente, clases, cola, core, notas, reel
+from . import agente, clases, cola, core, notas, reel, wicker
 from .core import BakerError
 
 PUERTO = 8093  # registrado en 48.SkillShot/PORTS.md
@@ -254,6 +254,8 @@ class _Panel(BaseHTTPRequestHandler):
             self._responder(200, {"local": self.maquina.nombre, "agentes": self.maquina.agentes})
         elif url.path in agente.RUTAS:
             self._responder(*agente.atender(self.maquina, "GET", url.path, q))
+        elif url.path in ("/api/wicker/estado", "/api/wicker/uso"):
+            self._responder(*wicker.pedir("GET", url.path.removeprefix("/api/wicker")))
         elif url.path in ("/api/doll", "/api/doll/floppies"):
             if not self.doll:
                 return self._responder(404, {"error": "el panel arrancó sin Doll (`--doll`)"})
@@ -309,6 +311,10 @@ class _Panel(BaseHTTPRequestHandler):
                     res = cambiar_clase(c, cuerpo)
                 except BakerError as err:
                     return self._responder(400, {"error": str(err)})
+            elif self.path.startswith("/api/wicker/"):  # crear (la llave sale una vez), cambiar, revocar
+                if not isinstance(cuerpo, dict):
+                    return self._responder(400, {"error": "JSON inválido (un objeto)"})
+                return self._responder(*wicker.accion(self.path.removeprefix("/api/wicker/"), cuerpo))
             elif self.path in agente.RUTAS:
                 if not isinstance(cuerpo, dict):
                     return self._responder(400, {"error": "JSON inválido (un objeto)"})
