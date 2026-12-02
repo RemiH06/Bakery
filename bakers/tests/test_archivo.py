@@ -50,10 +50,26 @@ def test_no_repite_lo_capturado_y_para_con_429(registro, monkeypatch):
 
     monkeypatch.setattr(archivo, "_capturar", capturar)
     urls = [f"https://ejemplo.com/{n}" for n in range(1, 5)]
-    assert archivo.archivar(urls, entre=0) == {"capturados": 1, "fallidos": 1, "ya_estaban": 0, "pendientes": 2}
+    assert archivo.archivar(urls, entre=0) == {"capturados": 1, "fallidos": 1, "ya_estaban": 0, "muertos": 0, "pendientes": 2}
     assert pedidas == urls[:3]  # el 4 no se pidió tras el 429
     pedidas.clear()
     assert archivo.archivar(urls, entre=0)["ya_estaban"] == 1
     assert pedidas == urls[1:3]  # el 2 (falló) se reintenta; el 1 no
     estados = [json.loads(l)["estado"] for l in registro.read_text("utf-8").splitlines()]
     assert estados.count("hecho") == 1
+
+
+def test_tres_fallas_iguales_lo_dan_por_muerto(registro, monkeypatch):
+    errores = iter(["523", "523", "500", "523", "523", "523"])
+    pedidas = []
+
+    def capturar(url):
+        pedidas.append(url)
+        raise BakerError(f"Save Page Now respondió {next(errores)}")
+
+    monkeypatch.setattr(archivo, "_capturar", capturar)
+    for _ in range(6):  # un error distinto reinicia la cuenta: 523, 523, 500 y luego tres 523
+        archivo.archivar(["https://ejemplo.com/x"], entre=0)
+    assert len(pedidas) == 6
+    assert archivo.archivar(["https://ejemplo.com/x"], entre=0)["muertos"] == 1
+    assert len(pedidas) == 6

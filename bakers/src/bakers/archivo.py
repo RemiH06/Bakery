@@ -3,7 +3,8 @@ pueden desaparecer. No es un respaldo: lo que se guarda ahí queda público. Por
 (enlaces de compartir, con token, de la red propia) y lo que no se puede capturar (las redes piden sesión).
 
 El registro de lo ya capturado vive en `~/.bakers/archivo.jsonl`: cada enlace se manda una vez, y los que fallaron
-se reintentan en la siguiente corrida.
+se reintentan en la siguiente corrida, salvo que hayan fallado MUERTO veces seguidas con el mismo error: entonces la
+página ya no existe o el sitio no deja capturarla, y no se vuelve a pedir.
 """
 import ipaddress
 import json
@@ -21,6 +22,7 @@ REGISTRO = Path.home() / ".bakers" / "archivo.jsonl"
 SPN = "https://web.archive.org/save/"
 ENTRE = 20        # segundos entre capturas: el límite anónimo es de unas cuantas por minuto
 ESPERA = 120      # segundos por captura: Save Page Now carga la página completa antes de responder
+MUERTO = 3        # fallas seguidas con el mismo error para dejar de pedirlo (un 404 de origen da 523 siempre)
 # Redes (piden sesión o ya las baja la cola), lo que se comparte con enlace secreto y lo propio
 _FUERA = ("instagram.com", "tiktok.com", "youtube.com", "youtu.be", "facebook.com", "fb.watch", "x.com",
           "twitter.com", "threads.net", "docs.google.com", "drive.google.com", "dropbox.com", "onedrive.live.com",
@@ -67,15 +69,22 @@ def enlaces(carpeta: str) -> list[str]:
     return list(vistos)
 
 
-def _registro() -> dict[str, dict]:
+def _registro() -> dict[str, list[dict]]:
+    """Los intentos de cada enlace, del más viejo al último."""
     if not REGISTRO.is_file():
         return {}
-    ultimo = {}
+    intentos = {}
     for linea in REGISTRO.read_text("utf-8").splitlines():
         if linea.strip():
             r = json.loads(linea)
-            ultimo[r["url"]] = r
-    return ultimo
+            intentos.setdefault(r["url"], []).append(r)
+    return intentos
+
+
+def _muerto(intentos: list[dict]) -> bool:
+    ultimos = intentos[-MUERTO:]
+    return (len(ultimos) == MUERTO and all(r["estado"] == "fallido" for r in ultimos)
+            and len({r.get("error") for r in ultimos}) == 1)
 
 
 def _anotar(r: dict) -> None:
@@ -102,9 +111,12 @@ def archivar(urls: list[str] | None = None, carpeta: str | None = None, entre: f
     pedidos = [x for x in map(limpiar, urls or []) if x]
     if carpeta:
         pedidos += [u for u in enlaces(carpeta) if u not in pedidos]
-    hechos = {u for u, r in _registro().items() if r["estado"] == "hecho"}
-    faltan = [u for u in pedidos if u not in hechos]
-    cuenta = {"capturados": 0, "fallidos": 0, "ya_estaban": len(pedidos) - len(faltan), "pendientes": 0}
+    registro = _registro()
+    hechos = {u for u, rs in registro.items() if rs[-1]["estado"] == "hecho"}
+    muertos = {u for u, rs in registro.items() if _muerto(rs)}
+    faltan = [u for u in pedidos if u not in hechos | muertos]
+    cuenta = {"capturados": 0, "fallidos": 0, "ya_estaban": sum(u in hechos for u in pedidos),
+              "muertos": sum(u in muertos for u in pedidos), "pendientes": 0}
     for n, url in enumerate(faltan):
         if n:
             time.sleep(entre)
