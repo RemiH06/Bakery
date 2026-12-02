@@ -1,5 +1,7 @@
 // Wicker (63.Wicker): el turno y la marcha en vivo, el uso por cliente contra su cuota, y alta, cambio y baja de
 // clientes. Todo pasa por el panel (`/api/wicker/...`); el navegador nunca ve el secreto de administración.
+// Con un correo, el alta se vuelve entrega: la llave no pasa por aquí, la ve esa persona una vez en la página de
+// entrega de Wicker tras iniciar sesión en Access.
 import { api, el, hora, poner } from "./util.js";
 
 const NIVELES = ["alto", "medio", "bajo"];
@@ -12,6 +14,7 @@ export function crear(raiz) {
   const aviso = el("span", { role: "status" });
   const tabla = el("div", { class: "tabla" });
   const llaveCaja = el("div", { class: "pila", hidden: true });
+  const pendientes = el("div", { class: "tabla" });
   let firma = null, celdas = {}, ultimoUso = null;
 
   const avisar = (t, error = false) => { aviso.textContent = t; aviso.className = error ? "error" : "tenue"; };
@@ -23,20 +26,38 @@ export function crear(raiz) {
   const nivel = el("select", { id: "w-nivel" }, ...NIVELES.map(x => el("option", { value: x, selected: x === "bajo" }, x)));
   const porMinuto = el("input", { id: "w-minuto", type: "number", min: 1, step: 1, inputmode: "numeric", placeholder: "sin límite" });
   const fichasDia = el("input", { id: "w-dia", type: "number", min: 1, step: 1, inputmode: "numeric", placeholder: "sin límite" });
+  const correo = el("input", { id: "w-correo", type: "email", autocomplete: "off", placeholder: "vacío: la llave sale aquí" });
+  const accessId = el("input", { id: "w-access-id", autocomplete: "off", class: "mono", placeholder: "opcional" });
+  const accessSecreto = el("input", { id: "w-access-secreto", type: "password", autocomplete: "new-password", class: "mono", placeholder: "opcional" });
   const campo = (id, texto, control) => el("div", {}, el("label", { for: id }, texto), control);
+  const boton = el("button", { class: "boton primario", type: "submit" }, "Crear y dar llave");
+  correo.addEventListener("input", () => { boton.textContent = correo.value ? "Preparar entrega" : "Crear y dar llave"; });
   const alta = el("form", { class: "pila", onsubmit: async (ev) => {
     ev.preventDefault();
+    const datos = { nombre: nombre.value, nivel: nivel.value, por_minuto: numero(porMinuto.value), fichas_dia: numero(fichasDia.value) };
     try {
-      const r = await api("/api/wicker/crear", { nombre: nombre.value, nivel: nivel.value,
-        por_minuto: numero(porMinuto.value), fichas_dia: numero(fichasDia.value) });
-      mostrarLlave(r.cliente.nombre, r.llave);
+      if (correo.value) {
+        const r = await api("/api/wicker/entregar", { ...datos, correo: correo.value,
+          access_id: accessId.value || null, access_secreto: accessSecreto.value || null });
+        avisarAlta(`Entrega lista para ${r.entrega.correo}: la verá una vez en la página de entrega. Caduca ${hora(r.entrega.caduca * 1000)}.`);
+        cargarEntregas();
+      } else {
+        const r = await api("/api/wicker/crear", datos);
+        mostrarLlave(r.cliente.nombre, r.llave);
+        cargarUso(true);
+      }
       alta.reset();
-      cargarUso(true);
-    } catch (e) { avisar(e.message, true); }
+      boton.textContent = "Crear y dar llave";
+    } catch (e) { avisarAlta(e.message, true); }
   } },
     el("div", { class: "indicadores" }, campo("w-nombre", "Nombre", nombre), campo("w-nivel", "Nivel", nivel),
       campo("w-minuto", "Peticiones por minuto", porMinuto), campo("w-dia", "Fichas de salida al día", fichasDia)),
-    el("div", { class: "fila" }, el("button", { class: "boton primario", type: "submit" }, "Crear y dar llave")));
+    el("div", { class: "indicadores" }, campo("w-correo", "Entregar a un correo", correo),
+      campo("w-access-id", "Token de Access: client id", accessId), campo("w-access-secreto", "Token de Access: secret", accessSecreto)),
+    el("p", { class: "ayuda" }, "Con correo, nadie ve la llave aquí: esa persona la ve una sola vez en la página de entrega, tras iniciar sesión. Con token de Access, la página le arma también los archivos de Qwen Code. La entrega caduca a las 72 h."),
+    el("div", { class: "fila" }, boton));
+  const avisoAlta = el("span", { role: "status" });
+  const avisarAlta = (t, error = false) => { avisoAlta.textContent = t; avisoAlta.className = error ? "error" : "tenue"; };
 
   function mostrarLlave(quien, llave) {
     const caja = el("input", { id: "w-llave", readonly: true, value: llave, class: "mono", onfocus: (ev) => ev.target.select() });
@@ -59,7 +80,9 @@ export function crear(raiz) {
     el("section", { class: "tarjeta", "aria-labelledby": "t-w-clientes" }, el("h3", { id: "t-w-clientes" }, "Clientes"),
       el("p", { class: "ayuda" }, "Hoy es el día de Guadalajara, como las cuotas. Un cambio aplica desde la siguiente petición, sin reiniciar. Cuota vacía: sin límite."),
       tabla, el("div", { class: "fila" }, aviso)),
-    el("section", { class: "tarjeta", "aria-labelledby": "t-w-alta" }, el("h3", { id: "t-w-alta" }, "Nuevo cliente"), alta, llaveCaja));
+    el("section", { class: "tarjeta", "aria-labelledby": "t-w-alta" }, el("h3", { id: "t-w-alta" }, "Nuevo cliente"), alta,
+      el("div", { class: "fila" }, avisoAlta), llaveCaja),
+    el("section", { class: "tarjeta", "aria-labelledby": "t-w-entregas" }, el("h3", { id: "t-w-entregas" }, "Entregas pendientes"), pendientes));
 
   // ── Ahora: turno, filas y horno ──
   function indicador(rotulo, valor, sub) {
@@ -139,6 +162,25 @@ export function crear(raiz) {
     poner(x.semana, resumen(u?.semana));
   }
 
+  // ── Entregas: sin secretos; el token de Access solo se ve como "sí" ──
+  function pintarEntregas(es) {
+    poner(pendientes, es.length ? el("table", {},
+      el("thead", {}, el("tr", {}, ...["Cliente", "Correo", "Nivel", "Access", "Caduca", ""].map(x => el("th", { scope: "col" }, x)))),
+      el("tbody", {}, es.map(x => el("tr", {},
+        el("th", { scope: "row" }, x.nombre), el("td", {}, x.correo), el("td", {}, x.nivel),
+        el("td", {}, x.con_access ? "sí" : "no"), el("td", {}, hora(x.caduca * 1000)),
+        el("td", {}, el("button", { type: "button", class: "boton", onclick: async () => {
+          if (!confirm(`¿Cancelar la entrega de ${x.nombre}?`)) return;
+          try { await api("/api/wicker/cancelar", { nombre: x.nombre }); cargarEntregas(); }
+          catch (e) { poner(pendientes, el("p", { class: "aviso error" }, e.message)); }
+        } }, "Cancelar")))))) : el("p", { class: "aviso tenue" }, "No hay entregas pendientes."));
+  }
+
+  async function cargarEntregas() {
+    try { pintarEntregas((await api("/api/wicker/entregas")).entregas); }
+    catch (e) { poner(pendientes, el("p", { class: "aviso error" }, e.message)); }
+  }
+
   async function cargarEstado() {
     try { pintarAhora(await api("/api/wicker/estado")); }
     catch (e) { poner(ahora, indicador("Wicker", "sin respuesta", e.message)); }
@@ -154,10 +196,10 @@ export function crear(raiz) {
   setInterval(() => {
     if (raiz.hidden || document.hidden) return;
     cargarEstado();
-    if (++vueltas % 6 === 0) cargarUso();
+    if (++vueltas % 6 === 0) { cargarUso(); cargarEntregas(); }
   }, 5000);
 
   return {
-    mostrar() { cargarEstado(); cargarUso(); },
+    mostrar() { cargarEstado(); cargarUso(); cargarEntregas(); },
   };
 }

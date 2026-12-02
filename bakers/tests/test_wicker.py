@@ -71,6 +71,17 @@ def test_acciones_van_a_su_ruta_solo_con_los_campos_que_tocan(falso):
     ]
 
 
+def test_entregar_manda_solo_lo_lleno_y_cancelar_va_a_su_ruta(falso):
+    cuerpo = {"nombre": "nuevo", "nivel": "bajo", "por_minuto": None, "fichas_dia": 5, "correo": "a@b.test",
+              "access_id": "", "access_secreto": None, "sha256": "x" * 64}
+    assert wicker.accion("entregar", cuerpo)[0] == 200
+    assert wicker.accion("cancelar", {"nombre": "nuevo"})[0] == 200
+    assert [(m, r, c) for m, r, _, c in falso] == [
+        ("POST", "/entregas", {"nombre": "nuevo", "nivel": "bajo", "fichas_dia": 5, "correo": "a@b.test"}),
+        ("DELETE", "/entregas/nuevo", None),
+    ]
+
+
 def test_un_nombre_raro_no_llega_a_la_ruta(falso):
     for raro in ("../estado", "a/b", "Mayus", "", None, "x" * 41, "a?b=1"):
         assert wicker.accion("revocar", {"nombre": raro})[0] == 400

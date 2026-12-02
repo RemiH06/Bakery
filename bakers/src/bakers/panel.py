@@ -254,7 +254,7 @@ class _Panel(BaseHTTPRequestHandler):
             self._responder(200, {"local": self.maquina.nombre, "agentes": self.maquina.agentes})
         elif url.path in agente.RUTAS:
             self._responder(*agente.atender(self.maquina, "GET", url.path, q))
-        elif url.path in ("/api/wicker/estado", "/api/wicker/uso"):
+        elif url.path in ("/api/wicker/estado", "/api/wicker/uso", "/api/wicker/entregas"):
             self._responder(*wicker.pedir("GET", url.path.removeprefix("/api/wicker")))
         elif url.path in ("/api/doll", "/api/doll/floppies"):
             if not self.doll:
@@ -311,7 +311,7 @@ class _Panel(BaseHTTPRequestHandler):
                     res = cambiar_clase(c, cuerpo)
                 except BakerError as err:
                     return self._responder(400, {"error": str(err)})
-            elif self.path.startswith("/api/wicker/"):  # crear (la llave sale una vez), cambiar, revocar
+            elif self.path.startswith("/api/wicker/"):  # crear (la llave sale una vez), cambiar, revocar, entregar, cancelar
                 if not isinstance(cuerpo, dict):
                     return self._responder(400, {"error": "JSON inválido (un objeto)"})
                 return self._responder(*wicker.accion(self.path.removeprefix("/api/wicker/"), cuerpo))
