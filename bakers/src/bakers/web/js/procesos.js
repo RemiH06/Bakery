@@ -52,7 +52,9 @@ const PROCESOS = {
 // Los de cd.sh y salud.sh se nombran solos
 export function descripcion(s) {
   if (PROCESOS[s.nombre]) return PROCESOS[s.nombre];
-  if (s.proceso === "despliegue") return `Despliega ${s.proyecto} cuando su CI pasa`;
-  if (s.proceso === "salud") return `Revisa que ${s.proyecto} responda`;
+  // La fila del despliegue puede venir sin latido (solo con el estado de cd.sh): basta el nombre
+  const [, proyecto, cual] = /^(.+)-(despliegue|salud)$/.exec(s.nombre) || [];
+  if (cual === "despliegue") return `Despliega ${proyecto} cuando su CI pasa`;
+  if (cual === "salud") return `Revisa que ${proyecto} responda`;
   return s.descripcion || "";
 }

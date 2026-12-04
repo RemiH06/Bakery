@@ -7,8 +7,8 @@
 import { el, svg } from "./util.js";
 
 const CLAVE = "bakery.grafo.2";  // .2: fichas más chicas y cajas; las posiciones de antes ya no caben
-const ANCHO = 164, ALTO = 46;    // los de `.nodo-grafo` en panel.css
-const PASO_X = 196, PASO_Y = 58, MARGEN = 16;
+const ANCHO = 184, ALTO = 46;    // los de `.nodo-grafo` en panel.css
+const PASO_X = 214, PASO_Y = 58, MARGEN = 16;
 const RELLENO = 12, TITULO = 24, ENTRE_CAJAS = 28;  // de la caja de un proyecto
 const MAX_FILAS = 5;             // una columna de una caja no pasa de esto: lo demás sigue en otra columna
 const BASE = "bakery";
@@ -102,6 +102,22 @@ function cajas(nodos, pos) {
   });
 }
 
+// La flecha sale del lado de la ficha que mira hacia la otra: de lado si están lejos en horizontal, si no, por abajo
+// o por arriba. Así una flecha hacia la izquierda o hacia abajo no le da la vuelta a la ficha.
+function curva([x1, y1], [x2, y2]) {
+  const dx = x2 - x1, dy = y2 - y1;
+  if (Math.abs(dx) >= ANCHO * 0.8) {
+    const s = Math.sign(dx);
+    const a = [x1 + (s > 0 ? ANCHO : 0), y1 + ALTO / 2], b = [x2 + (s > 0 ? 0 : ANCHO), y2 + ALTO / 2];
+    const t = Math.max(30, Math.abs(b[0] - a[0]) / 2);
+    return `M${a[0]},${a[1]}C${a[0] + s * t},${a[1]} ${b[0] - s * t},${b[1]} ${b[0]},${b[1]}`;
+  }
+  const s = Math.sign(dy) || 1;
+  const a = [x1 + ANCHO / 2, y1 + (s > 0 ? ALTO : 0)], b = [x2 + ANCHO / 2, y2 + (s > 0 ? 0 : ALTO)];
+  const t = Math.max(20, Math.abs(b[1] - a[1]) / 2);
+  return `M${a[0]},${a[1]}C${a[0]},${a[1] + s * t} ${b[0]},${b[1] - s * t} ${b[0]},${b[1]}`;
+}
+
 export function crear(alElegir) {
   let movidas = leer();      // solo lo que alguien movió; lo demás se acomoda solo
   let pos = {}, nodos = [], flechas = [], elegida = null, arrastre = null, pendiente = null;
@@ -147,11 +163,10 @@ export function crear(alElegir) {
       svg("rect", { x, y, width: w, height: h, rx: 10, class: `caja-proyecto${conMal.has(p) ? " con-mal" : ""}` }),
       Object.assign(svg("text", { x: x + 12, y: y + 17, class: "titulo-caja" }), { textContent: p })]),
     ...flechas.map(({ de, a }) => {
-      const [x1, y1] = [pos[de][0] + ANCHO, pos[de][1] + ALTO / 2], [x2, y2] = [pos[a][0], pos[a][1] + ALTO / 2];
-      const t = Math.max(40, Math.abs(x2 - x1) / 2);  // qué tanto sale derecha antes de doblar
       const tono = elegida === de || elegida === a ? "viva" : mal.has(de) ? "mal" : "";
-      return svg("path", { d: `M${x1},${y1}C${x1 + t},${y1} ${x2 - t},${y2} ${x2},${y2}`,
-        class: `flecha ${tono} ${mal.has(de) ? "cortada" : ""}`, "marker-end": `url(#punta${tono ? `-${tono}` : ""})` });
+      const ajena = nodo(de)?.proyecto !== nodo(a)?.proyecto;  // entre proyectos: tenue hasta elegir una de sus fichas
+      return svg("path", { d: curva(pos[de], pos[a]), "marker-end": `url(#punta${tono ? `-${tono}` : ""})`,
+        class: `flecha ${tono} ${mal.has(de) ? "cortada" : ""} ${ajena && !tono ? "ajena" : ""}` });
     }));
   }
 
