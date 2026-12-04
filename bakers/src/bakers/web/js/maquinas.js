@@ -5,6 +5,9 @@
 // Arriba del menú va «Bakery»: todas las máquinas a la vez, con sus servicios y procesos agrupados por proyecto
 // (Bakery > máquina > proyecto > proceso). El proyecto lo da el latido del proceso o `[proyecto]` del agente.
 // Esa vista se ve como lista o como grafo (`v=grafo` en la URL, ver grafo.js).
+// En vivo: cada agente avisa por /api/eventos (Server-Sent Events) cuando cambia un latido o un despliegue, y la hoja
+// se vuelve a pedir en ese momento; las gráficas siguen a su ritmo (una muestra cada 5 s). El proceso `despliegue`
+// de un proyecto (cd.sh) trae «Desplegar ya», el modo automático y su log en vivo.
 import { api, el, hora, poner, svg } from "./util.js";
 import * as grafo from "./grafo.js";
 
@@ -15,8 +18,10 @@ const TODAS = "*";    // valor del menú para la vista de Bakery completa
 const VERBO = { iniciar: "Iniciar", detener: "Detener", reiniciar: "Reiniciar" };
 const verbo = (v, s) => v === "iniciar" && s.proceso ? "Correr ya" : VERBO[v];  // un proceso se corre; un servicio se inicia
 const CLASE = { activo: "e-analizado", bien: "e-analizado", arrancando: "e-pendiente", "deteniéndose": "e-pendiente",
-  atrasado: "e-pendiente", "falló": "e-fallido", "no existe": "e-fallido" };
+  atrasado: "e-pendiente", "falló": "e-fallido", "no existe": "e-fallido", esperando: "e-pendiente", desplegando: "e-pendiente" };
 const MAL = new Set(["falló", "atrasado", "no existe"]);
+const ATENCION = new Set([...MAL, "esperando"]);  // en la vista de todas, abre su proyecto
+const TOPE_VIVO = 2000;  // renglones del log en vivo que se quedan en pantalla
 const BASE = "bakery";  // lo que no tiene proyecto propio; va primero
 
 // [[proyecto, servicios]], Bakery primero y luego por nombre
@@ -81,6 +86,9 @@ function trazo(valores, tope, conRejilla) {
 export function crear(raiz, navegar) {
   let maquinas = null, estado = {}, datos = null, reloj = null, pedido = null;
   let logDe = null;  // lo que muestra la tarjeta de al lado: «log:servicio» o «corridas:servicio»
+  let vivo = null;   // el EventSource del log en vivo de un despliegue
+  const fuentes = new Map();  // url de la máquina -> EventSource de sus cambios
+  let pronto = null;
   const menu = el("select", { id: "maquina" });
   const sello = el("span", { class: "tenue", role: "status" });
   const lado = el("div", { class: "recursos", role: "group", "aria-label": "Recursos" });
@@ -196,7 +204,7 @@ export function crear(raiz, navegar) {
 
   // --- Servicios, log y órdenes ---
   async function actuar(m, ruta, cuerpo, pregunta, boton, aviso = avisoAccion) {
-    if (pregunta && !confirm(pregunta)) return;
+    if (pregunta && !confirm(pregunta)) return false;
     boton.disabled = true;
     aviso.className = "tenue";
     aviso.textContent = "Trabajando…";
@@ -204,13 +212,17 @@ export function crear(raiz, navegar) {
       await pedir(m, ruta, cuerpo);
       aviso.textContent = `Listo (${hora(new Date().toISOString())}).`;
       enTodas() ? consultarTodas() : consultar();
+      return true;
     } catch (e) {
       aviso.className = "error";
       aviso.textContent = `No se pudo: ${e.message}`;
+      return false;
     } finally { boton.disabled = false; }
   }
 
   function alLado(clave, texto, otraVez) {
+    vivo?.close();
+    vivo = null;
     logDe = clave;
     for (const b of lista.querySelectorAll("[data-ver]")) b.setAttribute("aria-pressed", String(b.dataset.ver === clave));
     poner(log, el("div", { class: "fila" }, el("h3", {}, texto),
@@ -258,6 +270,45 @@ export function crear(raiz, navegar) {
     } catch (e) { if (logDe === clave) log.lastChild.replaceWith(el("p", { class: "error" }, e.message)); }
   }
 
+  // El log de cd.sh mientras corre: lo que llega se agrega abajo, y la vista baja con él si ya estaba abajo
+  function verVivo(m, s) {
+    const clave = `log:${s.nombre}`;
+    alLado(clave, `En vivo: despliegue de ${s.proyecto}`, () => verVivo(m, s));
+    const pre = el("pre", { tabindex: "0" }, "Conectando…");
+    log.lastChild.replaceWith(pre);
+    let renglones = [];
+    const es = vivo = new EventSource(`${m.url}/api/eventos?${new URLSearchParams({ log: s.proyecto })}`);
+    es.addEventListener("log", (ev) => {
+      const d = JSON.parse(ev.data);
+      const abajo = pre.scrollHeight - pre.scrollTop - pre.clientHeight < 40;
+      renglones = (d.desde_cero ? d.renglones : [...renglones, ...d.renglones]).slice(-TOPE_VIVO);
+      pre.textContent = renglones.length ? renglones.join("\n") : "(vacío: aparece aquí en cuanto cd.sh escriba)";
+      if (abajo || d.desde_cero) pre.scrollTop = pre.scrollHeight;
+    });
+    es.addEventListener("error", () => {
+      if (es.readyState === EventSource.CLOSED && logDe === clave)
+        pre.after(el("p", { class: "error" }, "Se cortó la conexión en vivo; «Actualizar» la abre otra vez."));
+    });
+  }
+
+  function controlesDespliegue(m, s) {
+    const d = s.despliegue;
+    if (!d.controlable) return [];
+    const ocupado = s.estado === "desplegando";
+    const ya = el("button", { type: "button", class: `boton${d.pendiente ? " primario" : ""}`, disabled: ocupado,
+      "aria-label": `Desplegar ya ${s.proyecto}` }, "Desplegar ya");
+    ya.addEventListener("click", async () => {
+      if (await actuar(m, "/api/despliegue", { proyecto: s.proyecto, accion: "desplegar" },
+        `¿Desplegar ${d.pendiente ? d.pendiente.slice(0, 7) : "lo último de verde"} de ${s.proyecto} en ${m.nombre}?`, ya)) verVivo(m, s);
+    });
+    const auto = d.modo === "auto";
+    const modo = el("button", { type: "button", class: "boton", "aria-pressed": String(auto), disabled: ocupado,
+      title: "Automático: cada commit verde se despliega solo, salvo los que tocan rutas con freno" }, "Automático");
+    modo.addEventListener("click", () => actuar(m, "/api/despliegue", { proyecto: s.proyecto, accion: auto ? "manual" : "auto" },
+      auto ? null : `¿Desplegar solo cada commit verde de ${s.proyecto}?${d.pendiente ? " El que espera se despliega ahora." : ""}`, modo));
+    return [ya, modo];
+  }
+
   function pintarServicios(m, d) {
     const fila = (s) => el("li", {},
       el("div", { class: "fila" }, insignia(s), el("b", {}, s.nombre), cuando(s)),
@@ -270,12 +321,13 @@ export function crear(raiz, navegar) {
             v === "iniciar" ? null : `¿${texto} ${s.nombre} en ${m.nombre}?`, b));
           return b;
         }) : []),
+        s.despliegue ? controlesDespliegue(m, s) : [],
         s.proceso ? el("button", { type: "button", class: "boton", "data-ver": `corridas:${s.nombre}`,
           "aria-pressed": String(logDe === `corridas:${s.nombre}`), "aria-label": `Corridas de ${s.nombre}`,
           onclick: () => verCorridas(m, s.nombre) }, "Corridas") : null,
         el("button", { type: "button", class: "boton", "data-ver": `log:${s.nombre}`,
           "aria-pressed": String(logDe === `log:${s.nombre}`), "aria-label": `Log de ${s.nombre}`,
-          onclick: () => verLog(m, s.nombre) }, "Log")));
+          onclick: () => s.despliegue ? verVivo(m, s) : verLog(m, s.nombre) }, s.despliegue ? "En vivo" : "Log")));
     const grupos = porProyecto(d.servicios).map(([p, ss]) => el("section", { class: "proyecto", "aria-label": `Proyecto ${p}` },
       el("h4", {}, p, el("span", { class: "tenue" }, ` · ${resumenDe(ss)}`)), el("ul", { class: "items" }, ss.map(fila))));
     const ordenes = d.ordenes.length ? el("div", { class: "fila" }, el("span", { class: "tenue" }, "Órdenes:"), d.ordenes.map(o => {
@@ -293,7 +345,7 @@ export function crear(raiz, navegar) {
         el("span", { class: d ? "tenue" : "error" }, d ? `${d.sistema} · ${new Date(d.hora).toLocaleTimeString("es-MX")}` : `sin respuesta: ${motivoDe(e)}`),
         el("button", { type: "button", class: "boton", onclick: () => navegar("maquinas", { ...estado, m: m.nombre }) }, `Abrir ${m.nombre}`)),
       d ? porProyecto(d.servicios).map(([p, ss]) => {
-        const malos = ss.filter(s => MAL.has(s.estado)).length;
+        const malos = ss.filter(s => ATENCION.has(s.estado)).length;
         // Cerrado si todo está bien: lo que pide atención se ve sin abrir nada
         return el("details", { class: "proyecto", open: malos > 0 },
           el("summary", {}, el("b", {}, p), ` · ${resumenDe(ss)} `,
@@ -387,8 +439,26 @@ export function crear(raiz, navegar) {
     sello.className = "tenue";
   }
 
+  // Una conexión de cambios por máquina a la vista; las demás se cierran. Un agente viejo sin /api/eventos responde
+  // 404 y su EventSource queda cerrado: esa máquina sigue con la consulta periódica.
+  function escuchar(ms) {
+    const quiero = new Set(ms.map(m => m.url));
+    for (const [u, es] of fuentes) if (!quiero.has(u)) { es.close(); fuentes.delete(u); }
+    for (const m of ms) {
+      if (fuentes.has(m.url)) continue;
+      const es = new EventSource(`${m.url}/api/eventos`);
+      es.addEventListener("cambio", () => {  // varios archivos cambian juntos: una sola consulta
+        clearTimeout(pronto);
+        pronto = setTimeout(() => { if (!raiz.hidden && !document.hidden) enTodas() ? consultarTodas() : consultar(); }, 300);
+      });
+      fuentes.set(m.url, es);
+    }
+  }
+
   async function vuelta() {
-    if (raiz.hidden || document.hidden) return;
+    if (raiz.hidden) { vivo?.close(); vivo = null; }
+    if (raiz.hidden || document.hidden) return escuchar([]);
+    escuchar(enTodas() ? maquinas : [actual()]);
     await (enTodas() ? consultarTodas() : consultar());
   }
 
@@ -417,11 +487,14 @@ export function crear(raiz, navegar) {
         // Cambiar de lista a grafo no espera otra consulta; la hora del sello sí se corrige al llegar
         if (resultados) enGrafo() ? pintarGrafo() : pintarTodas();
         consultarTodas();
+        escuchar(maquinas);
         reloj = setInterval(vuelta, CADA_TODAS);
         return;
       }
       menu.value = actual().nombre;
+      escuchar([actual()]);
       if (antes.m !== estado.m || !datos) {  // otra máquina: nada de lo de la anterior se queda a la vista
+        vivo?.close(); vivo = null;
         datos = null; logDe = null;
         poner(lado, el("p", { class: "tenue" }, "Consultando…")); grande.replaceChildren(); detalle.replaceChildren(); lista.replaceChildren();
         titulo.textContent = actual().nombre; avisoAccion.textContent = "";

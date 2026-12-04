@@ -252,6 +252,8 @@ class _Panel(BaseHTTPRequestHandler):
                     self._responder(404, {"error": str(err)})
         elif url.path == "/api/maquinas":  # la propia por el panel; las demás, por su agente
             self._responder(200, {"local": self.maquina.nombre, "agentes": self.maquina.agentes})
+        elif url.path == agente.EN_VIVO:  # el navegador ya es del mismo origen: sin CORS
+            agente.servir_eventos(self, self.maquina, q, [])
         elif url.path in agente.RUTAS:
             self._responder(*agente.atender(self.maquina, "GET", url.path, q))
         elif url.path in ("/api/wicker/estado", "/api/wicker/uso", "/api/wicker/entregas"):

@@ -83,6 +83,15 @@ Cada latido suma su corrida (inicio, fin, código y un resumen de hasta 200 cara
 
 `agente-setup.sh` crea la carpeta (grupo `bakery-latidos`, setgid) y mete ahí a quien corrió sudo. Sus unidades de usuario lo ven tras reiniciar su manager. Los servicios sin latido toman su proyecto de `[proyecto]` en la configuración del agente (patrones de fnmatch, p. ej. `"mapo-*" = "mapo"`); el resto es de Bakery. Un latido sin servicio en la lista (una unidad de usuario) aparece igual, con su log del journal.
 
+### Despliegue continuo (CD por jalado)
+
+El CI de cada proyecto (GitHub Actions, sin secretos ni runner propio) adelanta la rama `verde` solo cuando las pruebas pasan en ese commit. Cada máquina la jala: `remote/debian/cd.sh PROYECTO` corre cada 5 min por cron (`cd-setup.sh AGENTE LATIDOS PROYECTO`), con su configuración en `~/.config/bakery-cd/PROYECTO.conf` (cabecera de `cd.sh`). Pasos: candado, fetch, freno y modo, respaldo, checkout, desplegar, salud; si algo falla, regresa al commit anterior y no reintenta el malo.
+
+- **Modo:** `manual` por defecto: el commit nuevo queda esperando y el agente avisa por ntfy una vez. `auto`: se despliega solo, salvo que toque las rutas de `FRENO`. Se cambia con `cd.sh PROYECTO --modo auto|manual`; `--aprobar` despliega lo que espera (también un commit que falló, para reintentarlo).
+- **Panel:** el proceso `despliegue` del proyecto trae «Desplegar ya», el botón «Automático» y «En vivo» (su log mientras corre). Para eso el agente de la máquina necesita el comando en `[despliegues]` de su configuración, p. ej. en Pixilate `senku = ["wsl", "-d", "Debian", "-e", "/home/<usuario>/.local/lib/bakery-cd/cd.sh", "senku"]`. El agente solo agrega `--aprobar` o `--modo auto|manual`: nada de la petición llega al comando.
+- **Estado y log:** `cd.sh` los deja en `LATIDOS/cd/PROYECTO.json` (con `agente.py despliegue`) y `LATIDOS/cd/PROYECTO.log`, para que el agente los lea aunque `cd.sh` corra en el WSL. El log se recorta solo pasados 512 KB.
+- **En vivo:** el agente abre `/api/eventos` (Server-Sent Events, hasta 8 pestañas a la vez): avisa al panel cuando cambia un latido o un despliegue, y con `?log=PROYECTO` manda el log renglón por renglón.
+
 ## 5. Avisos con ntfy (frambuesa-yi)
 
 Notificaciones al teléfono para los proyectos que corren en la Pi. Un tema por proyecto:

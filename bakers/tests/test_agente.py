@@ -303,3 +303,136 @@ def test_latido_desde_systemd(tmp_path, monkeypatch):
     with pytest.raises(SystemExit):
         agente.main(base)  # fuera de systemd, sin --codigo
     agente.main([*base, "--codigo", "0"])
+
+
+# --- Despliegues (cd.sh) y en vivo ---
+
+def _desp(tmp_path, proyecto="senku", **k):
+    datos = {"modo": "manual", "etapa": "", "desplegado": "a" * 40, "pendiente": "", "motivo": "", **k}
+    return agente.escribir_despliegue(tmp_path, proyecto, **datos)
+
+
+def test_despliegues_en_la_configuracion(tmp_path):
+    archivo = tmp_path / "a.toml"
+    archivo.write_text('[despliegues]\nsenku = ["wsl", "-e", "/x/cd.sh", "senku"]\n', "utf-8")
+    assert agente.cargar(archivo).despliegues == {"senku": ("wsl", "-e", "/x/cd.sh", "senku")}
+    for malo in ('[despliegues]\nsenku = "/x/cd.sh senku"', '[despliegues]\n"a b" = ["x"]', '[despliegues]\nx = []'):
+        archivo.write_text(malo, "utf-8")
+        with pytest.raises(SystemExit):
+            agente.cargar(archivo)
+
+
+def test_estado_de_despliegue_y_su_fila(tmp_path, monkeypatch):
+    monkeypatch.setattr(agente, "WINDOWS", False)
+    monkeypatch.setattr(agente, "_servicios_linux", lambda cfg: [])
+    assert _desp(tmp_path) is True and _desp(tmp_path) is False  # sin cambios no se reescribe (el panel reacciona a cada escritura)
+    for malo in ({"modo": "siempre"}, {"etapa": "borrar"}, {"pendiente": "abc; rm"}):
+        with pytest.raises(ValueError):
+            _desp(tmp_path, **malo)
+    cfg = agente.Config("fresa", latidos=tmp_path, despliegues={"senku": ("cd.sh", "senku")})
+    # Antes del primer latido ya aparece, para poder desplegar
+    (s,) = agente.servicios(cfg)
+    assert (s["nombre"], s["proceso"], s["despliegue"]["controlable"], s["detalle"]) == ("senku-despliegue", "despliegue", True,
+                                                                                          "manual · desplegado aaaaaaa")
+    agente.escribir_latido(tmp_path, "senku", "despliegue", 1, 0)
+    _desp(tmp_path, pendiente="b" * 40, motivo="modo manual")
+    (s,) = agente.servicios(cfg)
+    assert (s["estado"], s["detalle"]) == ("esperando", "manual · bbbbbbb espera visto bueno: modo manual")
+    _desp(tmp_path, modo="auto", etapa="salud")
+    assert agente.servicios(cfg)[0]["estado"] == "desplegando"
+    # Una etapa de hace más de una hora: cd.sh murió a medias
+    viejo = agente.despliegues(cfg, agente.time.time() + agente.ETAPA_VIEJA + 60)["senku"]
+    assert viejo["etapa"] == "" and "a medias" in viejo["motivo"]
+    (tmp_path / "cd" / "roto.json").write_text("{", "utf-8")
+    assert list(agente.despliegues(cfg)) == ["senku"]
+    (tmp_path / "cd" / "senku.log").write_text("uno\ndos\n", "utf-8")
+    assert agente.log(cfg, "senku-despliegue") == ["uno", "dos"]  # el log de cd.sh, no el de la unidad
+
+
+def test_desplegar_con_comando_fijo(tmp_path, monkeypatch):
+    lanzados = []
+
+    class Falso:
+        def __init__(self, argv, **k):
+            lanzados.append(argv)
+            k["stdout"].write(b"arranco\n")
+
+        def poll(self):
+            return None  # sigue corriendo
+
+        def wait(self):
+            return 0
+
+    monkeypatch.setattr(agente.subprocess, "Popen", Falso)
+    monkeypatch.setattr(agente, "_lanzados", {})
+    cfg = agente.Config("fresa", latidos=tmp_path, despliegues={"senku": ("/x/cd.sh", "senku")})
+    assert agente.atender(cfg, "POST", "/api/despliegue", {}, {"proyecto": "senku", "accion": "auto"})[0] == 202
+    assert lanzados == [["/x/cd.sh", "senku", "--modo", "auto"]]
+    assert agente.atender(cfg, "POST", "/api/despliegue", {}, {"proyecto": "senku", "accion": "desplegar"})[0] == 409
+    assert agente.atender(cfg, "POST", "/api/despliegue", {}, {"proyecto": "otro", "accion": "desplegar"})[0] == 404
+    assert agente.atender(cfg, "POST", "/api/despliegue", {}, {"proyecto": "senku", "accion": "--force"})[0] == 400
+    assert (tmp_path / "cd" / "senku.log").read_text("utf-8") == "arranco\n"  # su salida va al log que se ve en vivo
+
+
+def test_seguir_un_log(tmp_path):
+    archivo = tmp_path / "x.log"
+    assert agente._seguir(archivo, None) == (0, [], True)  # aún no existe
+    archivo.write_bytes(b"uno\ndos\ntr")
+    pos, renglones, cero = agente._seguir(archivo, None)
+    assert (renglones, cero) == (["uno", "dos"], True)
+    with archivo.open("ab") as f:
+        f.write(b"es\ncuatro\n")
+    pos, renglones, cero = agente._seguir(archivo, pos)
+    assert (renglones, cero) == (["tres", "cuatro"], False)
+    assert agente._seguir(archivo, pos)[1:] == ([], False)
+    archivo.write_bytes(b"recortado\n")  # cd.sh lo recorta: vuelve a empezar
+    assert agente._seguir(archivo, pos)[1:] == (["recortado"], True)
+    archivo.write_bytes(b"x" * 70000 + b"\nfinal\n")  # grande: solo la cola, sin el renglón cortado
+    assert agente._seguir(archivo, None)[1] == ["final"]
+
+
+def test_eventos_de_cambio_y_de_log(tmp_path):
+    _desp(tmp_path)
+    cfg = agente.Config("fresa", latidos=tmp_path)
+    (tmp_path / "cd" / "senku.log").write_text("antes\n", "utf-8")
+    flujo = agente.eventos(cfg, "senku", vida=5, cada=0.05)
+    assert next(flujo).startswith("retry:")
+    assert next(flujo) == agente._evento("log", {"renglones": ["antes"], "desde_cero": True})
+    with (tmp_path / "cd" / "senku.log").open("a", encoding="utf-8") as f:
+        f.write("desplegando\n")
+    assert next(flujo) == agente._evento("log", {"renglones": ["desplegando"], "desde_cero": False})
+    agente.time.sleep(0.02)
+    _desp(tmp_path, etapa="desplegar")
+    assert next(flujo) == agente._evento("cambio", {})
+
+
+def test_aviso_de_commit_que_espera(tmp_path, monkeypatch):
+    enviados = []
+    monkeypatch.setattr(agente, "avisar", lambda cfg, titulo, *a, **k: enviados.append(titulo))
+    monkeypatch.setattr(agente, "_avisados", {})
+    cfg = agente.Config("fresa", latidos=tmp_path)
+    _desp(tmp_path, pendiente="b" * 40, motivo="modo manual")
+    assert agente.revisar(cfg) == ["Bakery: senku espera visto bueno en fresa"]
+    assert agente.revisar(cfg) == []  # el mismo commit no se repite
+    _desp(tmp_path, pendiente="c" * 40, motivo="toca db.py")
+    assert agente.revisar(cfg) == ["Bakery: senku espera visto bueno en fresa"]
+    _desp(tmp_path)
+    assert agente.revisar(cfg) == [] and "senku.espera" not in agente._avisados
+
+
+def test_en_vivo_por_http(tmp_path, monkeypatch):
+    monkeypatch.setattr(agente, "EN_VIVO_VIDA", 0.3)
+    _desp(tmp_path)
+    cfg = agente.Config("fresa", usuarios=("remi@example.com",), origenes=(PANEL,), latidos=tmp_path)
+    monkeypatch.setattr(agente._Agente, "cfg", cfg)
+    s = ThreadingHTTPServer(("127.0.0.1", 0), agente._Agente)
+    threading.Thread(target=s.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{s.server_address[1]}{agente.EN_VIVO}"
+    try:
+        assert httpx.get(url).status_code == 403
+        assert httpx.get(f"{url}?log=otro", headers=YO).status_code == 404
+        r = httpx.get(f"{url}?log=senku", headers={**YO, "Origin": PANEL}, timeout=5)
+        assert r.headers["Content-Type"].startswith("text/event-stream") and r.headers["Access-Control-Allow-Origin"] == PANEL
+        assert r.text.startswith("retry: 3000") and "event: log" in r.text
+    finally:
+        s.shutdown()
