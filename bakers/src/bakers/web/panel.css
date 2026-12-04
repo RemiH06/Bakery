@@ -231,6 +231,22 @@ label, .etiqueta { display: block; font-size: 13px; color: var(--tenue); margin-
 .items { list-style: none; margin: 0; padding: 0; }
 .items li { border-top: 1px solid var(--borde); padding: 10px 0; display: grid; gap: 3px; }
 .items li:first-child { border-top: 0; }
+/* Renglón de servicio o proceso: estado | nombre y qué hace, y abajo cómo le fue | botones */
+.items li.renglon { grid-template-columns: 8.2rem minmax(0, 1fr) auto; column-gap: 12px; row-gap: 1px; align-items: center; padding: 6px 0; }
+.renglon > .insignia { grid-row: 1 / span 2; align-self: start; justify-self: start; margin-top: 2px; }
+.renglon .que { grid-column: 2; display: flex; gap: 8px; align-items: baseline; min-width: 0; }
+.renglon .que b { white-space: nowrap; }
+.renglon .desc { color: var(--tenue); font-size: 13.5px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.renglon .como { grid-column: 2; color: var(--tenue); font-size: 12.5px; }  /* --ceniza no pasa AA sobre --hoja (4.31) */
+.renglon .botones { grid-column: 3; grid-row: 1 / span 2; display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+.sueltos { margin-top: 2px; }
+.sueltos summary { color: var(--tenue); font-size: 13.5px; }
+@media (max-width: 640px) {
+  .items li.renglon { grid-template-columns: auto minmax(0, 1fr); }
+  .renglon .que { flex-wrap: wrap; row-gap: 0; }
+  .renglon .desc { white-space: normal; }
+  .renglon .botones { grid-column: 1 / -1; grid-row: auto; justify-content: flex-start; margin-top: 4px; }
+}
 .cola pre { margin: 6px 0 0; padding: 10px; background: var(--bg2); border-radius: var(--radio); overflow-x: auto;
   font: 12.5px/1.4 var(--mono); max-height: 360px; }
 details summary { cursor: pointer; padding: 6px 0; min-height: 32px; }
@@ -292,12 +308,15 @@ details summary { cursor: pointer; padding: 6px 0; min-height: 32px; }
 .flecha.mal { stroke: var(--fallido); } .flecha.viva { stroke: var(--acento2); stroke-width: 2.5; }
 .flecha.cortada { stroke-dasharray: 6 5; }
 .punta { fill: var(--ceniza); } .punta-mal { fill: var(--fallido); } .punta-viva { fill: var(--acento2); }
-.nodo-grafo { position: absolute; width: 190px; height: 70px; padding: 6px 10px; display: grid; align-content: center; text-align: left;
+.caja-proyecto { fill: color-mix(in srgb, var(--hoja) 55%, transparent); stroke: var(--borde); stroke-width: 1; }
+.caja-proyecto.con-mal { stroke: color-mix(in srgb, var(--fallido) 55%, var(--borde)); }
+.titulo-caja { fill: var(--tenue); font: 600 13px var(--serif); }
+.nodo-grafo { position: absolute; width: 164px; height: 46px; padding: 4px 9px; display: grid; align-content: center; gap: 1px; text-align: left;
   color: var(--texto); background: var(--papel); border: 1px solid var(--borde2); border-radius: var(--radio); cursor: grab; touch-action: none; user-select: none; }
 .nodo-grafo > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .nodo-grafo .bajo { font: 12px var(--sans); color: var(--tenue); }
-.nodo-grafo b { font: 600 14px/1.35 var(--sans); }
-.nodo-grafo .estado { font: 500 12px var(--mono); }
+.nodo-grafo b { font: 600 13.5px/1.3 var(--sans); }
+.nodo-grafo .estado { font: 500 12px var(--mono); color: var(--tenue); }
 .nodo-grafo:hover { border-color: var(--acento2); }
 .nodo-grafo.con-mal { border-color: var(--fallido); }
 .nodo-grafo.hueca { border-style: dashed; background: var(--bg2); }

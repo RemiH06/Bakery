@@ -31,6 +31,8 @@ Configuración (TOML, fuera del repo: trae nombres del tailnet), en `~/.bakers/a
     "mapo-*" = "mapo"
     [agentes]                         # solo en la máquina del panel: las otras máquinas
     frambuesa-yi = "https://frambuesa-yi.<tailnet>.ts.net:8094"
+    [usa]                             # de qué depende lo que no lo declara en su latido (fnmatch): flechas del grafo
+    cola = ["bakery.bakers"]
     [despliegues]                     # cd.sh de cada proyecto, sin la acción: el agente agrega `--aprobar` o `--modo`
     senku = ["wsl", "-d", "Debian", "-e", "/home/<usuario>/.local/lib/bakery-cd/cd.sh", "senku"]
 """
@@ -92,6 +94,7 @@ class Config:
     ntfy: Path | None = None
     latidos: Path = LATIDOS
     despliegues: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    usa: tuple[tuple[str, tuple[str, ...]], ...] = ()  # (patrón, dependencias), en el orden del archivo
 
 
 def _comandos(datos: dict, seccion: str, ruta: Path) -> dict[str, tuple[str, ...]]:
@@ -137,9 +140,14 @@ def cargar(ruta: Path | None = None) -> Config:
     ntfy = datos.get("ntfy")
     if ntfy is not None and not isinstance(ntfy, str):
         raise SystemExit(f"`ntfy` en {ruta}: la ruta del archivo con NTFY_URL y NTFY_TOKEN")
+    usa = []
+    for patron, ids in datos.get("usa", {}).items():
+        if not isinstance(ids, list) or len(ids) > MAX_USA or not all(isinstance(x, str) and ID.fullmatch(x) for x in ids):
+            raise SystemExit(f"[usa] de {patron!r} en {ruta}: lista de hasta {MAX_USA} como proyecto.proceso")
+        usa.append((patron, tuple(ids)))
     nombre = datos.get("nombre") or socket.gethostname().lower()
     return Config(nombre, lista("usuarios"), lista("origenes"), servicios, acciones, ordenes, agentes, tuple(proyectos),
-                  Path(ntfy).expanduser() if ntfy else None, despliegues=_comandos(datos, "despliegues", ruta))
+                  Path(ntfy).expanduser() if ntfy else None, despliegues=_comandos(datos, "despliegues", ruta), usa=tuple(usa))
 
 
 def _correr(argv: list[str], timeout: int = 30) -> str:
@@ -307,7 +315,7 @@ def recursos() -> dict:
 
 _PS_TAREAS = ("ConvertTo-Json -Compress -InputObject @(Get-ScheduledTask -TaskName 'bakery-*' -EA SilentlyContinue | "
               "ForEach-Object { $i = $_ | Get-ScheduledTaskInfo; [pscustomobject]@{ nombre = $_.TaskName -replace '^bakery-'; "
-              "estado = [string]$_.State; resultado = $i.LastTaskResult; "
+              "estado = [string]$_.State; resultado = $i.LastTaskResult; descripcion = [string]$_.Description; "
               "inicio = if ($i.LastRunTime -and $i.LastRunTime.Year -gt 2000) { $i.LastRunTime.ToString('s') } else { $null }; "
               "siguiente = if ($i.NextRunTime) { $i.NextRunTime.ToString('s') } else { $null } } })")
 _ESTADO_TAREA = {"Running": "activo", "Ready": "detenido", "Queued": "arrancando", "Disabled": "deshabilitado"}
@@ -329,8 +337,11 @@ def _detalle_tarea(t: dict) -> str:
 def _servicios_windows(cfg: Config) -> list[dict]:
     tareas = json.loads(_ps(_PS_TAREAS) or "[]")
     filtro = set(cfg.servicios)
+    # Suelto: un trabajo de una vez (sin siguiente corrida) que ya terminó bien; el panel lo guarda aparte
     return [{"nombre": t["nombre"], "estado": _ESTADO_TAREA.get(t["estado"], t["estado"].lower()), "detalle": _detalle_tarea(t),
-             "desde": t["inicio"], "siguiente": t["siguiente"], "controlable": t["nombre"] in cfg.acciones}
+             "desde": t["inicio"], "siguiente": t["siguiente"], "controlable": t["nombre"] in cfg.acciones,
+             "descripcion": (t.get("descripcion") or "").strip()[:MAX_RESUMEN],
+             "suelto": t["estado"] == "Ready" and not t["siguiente"] and t.get("resultado") == 0 and t["nombre"] not in cfg.acciones}
             for t in sorted(tareas, key=lambda t: t["nombre"]) if not filtro or t["nombre"] in filtro]
 
 
@@ -349,15 +360,15 @@ def _servicios_linux(cfg: Config) -> list[dict]:
     for nombre, b in zip(cfg.servicios, _bloques_systemctl(salida)):
         activo = b.get("ActiveState", "")
         existe = b.get("LoadState") != "not-found"
-        detalle = b.get("Description", "") if existe else "no existe esa unidad"
+        detalle = "" if existe else "no existe esa unidad"
         if existe and b.get("Result") not in (None, "", "success"):
-            detalle += f" · último resultado: {b['Result']}"
+            detalle = f"último resultado: {b['Result']}"
         sello = b.get("ActiveEnterTimestamp" if activo == "active" else "InactiveEnterTimestamp") or ""
         desde = (datetime.fromtimestamp(int(sello[1:])).astimezone().isoformat(timespec="minutes")
                  if re.fullmatch(r"@\d+", sello) else None)  # `@1763059600`
         res.append({"nombre": nombre, "estado": _ESTADO_UNIDAD.get(activo, activo) if existe else "no existe",
                     "detalle": f"{b.get('SubState', '')} · {detalle}".strip(" ·"), "desde": desde, "siguiente": None,
-                    "controlable": existe and nombre in cfg.acciones})
+                    "controlable": existe and nombre in cfg.acciones, "descripcion": b.get("Description", "") if existe else ""})
     return res
 
 
@@ -606,6 +617,13 @@ def servicios(cfg: Config) -> list[dict]:
                "detalle": l["detalle"], "desde": l["fin"], "siguiente": None, "controlable": False, "duracion_s": l["duracion_s"],
                "usa": l["usa"]}
               for l in por_unidad.values()]
+    for s in lista:
+        s["suelto"] = bool(s.get("suelto")) and not s.get("proceso")
+        s.setdefault("descripcion", "")
+        # Lo que declara la configuración se suma a lo del latido (sin repetir)
+        extra = [x for patron, ids in cfg.usa if fnmatch.fnmatchcase(s["nombre"], patron) for x in ids]
+        if extra:
+            s["usa"] = list(dict.fromkeys([*(s.get("usa") or []), *extra]))[:MAX_USA]
     desp = despliegues(cfg)
     for s in lista:
         if s.get("proceso") == "despliegue" and (d := desp.pop(s["proyecto"], None)):
@@ -613,7 +631,7 @@ def servicios(cfg: Config) -> list[dict]:
     # Recién dado de alta, antes de su primer latido
     lista += [_con_despliegue({"nombre": f"{p}-despliegue", "proyecto": p, "proceso": "despliegue", "estado": "sin latido",
                                "detalle": "", "desde": d["cambio"], "siguiente": None, "controlable": False, "duracion_s": None,
-                               "usa": []}, d) for p, d in desp.items()]
+                               "usa": [], "descripcion": "", "suelto": False}, d) for p, d in desp.items()]
     return lista
 
 

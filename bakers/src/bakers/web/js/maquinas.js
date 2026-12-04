@@ -10,6 +10,7 @@
 // de un proyecto (cd.sh) trae «Desplegar ya», el modo automático y su log en vivo.
 import { api, el, hora, poner, svg } from "./util.js";
 import * as grafo from "./grafo.js";
+import { descripcion } from "./procesos.js";
 
 const CADA = 5000;    // ms entre consultas: lo mismo que tarda el agente en tomar otra muestra
 const CADA_TODAS = 30000;  // la vista de todas pide cada máquina completa: más espaciado
@@ -49,6 +50,22 @@ function dura(s) {
   return m % 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m / 60} h`;
 }
 const tardo = (s) => s.duracion_s == null ? null : `tardó ${dura(s.duracion_s)}`;
+// El renglón de un servicio o proceso: estado, nombre con qué hace, y abajo cómo le fue; los botones, a la derecha
+function renglon(s, botones = null) {
+  const desc = descripcion(s);
+  const abajo = [s.detalle, tardo(s), cuando(s)?.textContent, s.siguiente ? `siguiente: ${hora(s.siguiente)}` : null].filter(Boolean).join(" · ");
+  return el("li", { class: "renglon" }, insignia(s),
+    el("div", { class: "que" }, el("b", {}, s.nombre), desc ? el("span", { class: "desc", title: desc }, desc) : null),
+    abajo ? el("div", { class: "como" }, abajo) : null,
+    botones ? el("div", { class: "botones" }, botones) : null);
+}
+// Lo que importa arriba; los trabajos de una vez que ya terminaron, plegados al final
+function lista_(ss, fila) {
+  const vivos = ss.filter(s => !s.suelto), sueltos = ss.filter(s => s.suelto);
+  return [vivos.length ? el("ul", { class: "items" }, vivos.map(fila)) : null,
+    sueltos.length ? el("details", { class: "sueltos" }, el("summary", {}, cuenta(sueltos.length, "trabajo de una vez, ya terminado", "trabajos de una vez, ya terminados")),
+      el("ul", { class: "items" }, sueltos.map(fila))) : null];
+}
 const motivoDe = (e) => e.name === "TimeoutError" ? "no respondió en 8 s: apagada, dormida o fuera del tailnet" : e.message;
 
 // Cada recurso: de qué serie del historial sale, su tope y cómo se dice su valor
@@ -310,26 +327,23 @@ export function crear(raiz, navegar) {
   }
 
   function pintarServicios(m, d) {
-    const fila = (s) => el("li", {},
-      el("div", { class: "fila" }, insignia(s), el("b", {}, s.nombre), cuando(s)),
-      el("span", { class: "tenue" }, [s.detalle, tardo(s), s.siguiente ? `siguiente: ${hora(s.siguiente)}` : null].filter(Boolean).join(" · ")),
-      el("div", { class: "fila" },
-        ...(s.controlable ? Object.keys(VERBO).filter(v => (v === "iniciar") !== (s.estado === "activo")).map(v => {
-          const texto = verbo(v, s);
-          const b = el("button", { type: "button", class: "boton", "aria-label": `${texto} ${s.nombre}` }, texto);
-          b.addEventListener("click", () => actuar(m, "/api/accion", { servicio: s.nombre, accion: v },
-            v === "iniciar" ? null : `¿${texto} ${s.nombre} en ${m.nombre}?`, b));
-          return b;
-        }) : []),
-        s.despliegue ? controlesDespliegue(m, s) : [],
-        s.proceso ? el("button", { type: "button", class: "boton", "data-ver": `corridas:${s.nombre}`,
-          "aria-pressed": String(logDe === `corridas:${s.nombre}`), "aria-label": `Corridas de ${s.nombre}`,
-          onclick: () => verCorridas(m, s.nombre) }, "Corridas") : null,
-        el("button", { type: "button", class: "boton", "data-ver": `log:${s.nombre}`,
-          "aria-pressed": String(logDe === `log:${s.nombre}`), "aria-label": `Log de ${s.nombre}`,
-          onclick: () => s.despliegue ? verVivo(m, s) : verLog(m, s.nombre) }, s.despliegue ? "En vivo" : "Log")));
+    const fila = (s) => renglon(s, [
+      ...(s.controlable ? Object.keys(VERBO).filter(v => (v === "iniciar") !== (s.estado === "activo")).map(v => {
+        const texto = verbo(v, s);
+        const b = el("button", { type: "button", class: "boton", "aria-label": `${texto} ${s.nombre}` }, texto);
+        b.addEventListener("click", () => actuar(m, "/api/accion", { servicio: s.nombre, accion: v },
+          v === "iniciar" ? null : `¿${texto} ${s.nombre} en ${m.nombre}?`, b));
+        return b;
+      }) : []),
+      s.despliegue ? controlesDespliegue(m, s) : [],
+      s.proceso ? el("button", { type: "button", class: "boton", "data-ver": `corridas:${s.nombre}`,
+        "aria-pressed": String(logDe === `corridas:${s.nombre}`), "aria-label": `Corridas de ${s.nombre}`,
+        onclick: () => verCorridas(m, s.nombre) }, "Corridas") : null,
+      el("button", { type: "button", class: "boton", "data-ver": `log:${s.nombre}`,
+        "aria-pressed": String(logDe === `log:${s.nombre}`), "aria-label": `Log de ${s.nombre}`,
+        onclick: () => s.despliegue ? verVivo(m, s) : verLog(m, s.nombre) }, s.despliegue ? "En vivo" : "Log")]);
     const grupos = porProyecto(d.servicios).map(([p, ss]) => el("section", { class: "proyecto", "aria-label": `Proyecto ${p}` },
-      el("h4", {}, p, el("span", { class: "tenue" }, ` · ${resumenDe(ss)}`)), el("ul", { class: "items" }, ss.map(fila))));
+      el("h4", {}, p, el("span", { class: "tenue" }, ` · ${resumenDe(ss)}`)), lista_(ss, fila)));
     const ordenes = d.ordenes.length ? el("div", { class: "fila" }, el("span", { class: "tenue" }, "Órdenes:"), d.ordenes.map(o => {
       const b = el("button", { type: "button", class: "boton" }, o);
       b.addEventListener("click", () => actuar(m, "/api/orden", { orden: o }, `¿Correr «${o}» en ${m.nombre}?`, b));
@@ -350,9 +364,7 @@ export function crear(raiz, navegar) {
         return el("details", { class: "proyecto", open: malos > 0 },
           el("summary", {}, el("b", {}, p), ` · ${resumenDe(ss)} `,
             malos ? el("span", { class: "insignia e-fallido" }, cuenta(malos, "pide atención", "piden atención")) : null),
-          el("ul", { class: "items" }, ss.map(s => el("li", {},
-            el("div", { class: "fila" }, insignia(s), el("b", {}, s.proceso || s.nombre), cuando(s)),
-            el("span", { class: "tenue" }, [s.proceso ? s.nombre : null, s.detalle, tardo(s)].filter(Boolean).join(" · "))))));
+          lista_(ss, s => renglon(s)));
       }) : null)));
   }
 
@@ -362,7 +374,10 @@ export function crear(raiz, navegar) {
       const visto = d || vistos.get(m.nombre);
       return visto ? porProyecto(visto.servicios).flatMap(([p, ss]) => ss.map(s => ({
         clave: `${m.nombre}/${s.nombre}`, ids: [s.proceso && `${p}.${s.proceso}`, `${p}.${s.nombre}`].filter(Boolean), maquina: m.nombre, m, s,
-        titulo: s.proceso || s.nombre, bajo: `${p} · ${m.nombre}`, estado: d ? s.estado : "sin respuesta",
+        proyecto: p, suelto: Boolean(s.suelto), desc: descripcion(s),
+        // Dentro de la caja del proyecto sobra su nombre: «mapo-ocr» es «ocr»
+        titulo: s.proceso || (s.nombre.startsWith(`${p}-`) ? s.nombre.slice(p.length + 1) : s.nombre),
+        bajo: `${p} · ${m.nombre}`, estado: d ? s.estado : "sin respuesta",
         clase: d ? CLASE[s.estado] || "" : "e-pendiente", mal: !d || MAL.has(s.estado), usa: s.usa || [] }))) : [];
     });
     dibujo.pintar(nodos);
@@ -386,6 +401,7 @@ export function crear(raiz, navegar) {
     }
     poner(detalleFicha,
       el("div", { class: "fila" }, el("span", { class: `insignia ${n.clase}` }, n.estado), el("h3", {}, n.titulo), el("span", { class: "tenue" }, n.bajo)),
+      n.desc ? el("p", {}, n.desc) : null,
       s ? el("p", { class: "tenue" }, [s.proceso ? s.nombre : null, s.detalle, tardo(s), s.desde ? cuando(s).textContent : null].filter(Boolean).join(" · "))
         : el("p", { class: "tenue" }, "Alguien declaró que lo usa, pero ninguna máquina lo reporta: el nombre cambió, o su máquina está apagada."),
       el("div", { class: "fila" }, el("span", { class: "tenue" }, "Usa:"), ir(lados.usa)),

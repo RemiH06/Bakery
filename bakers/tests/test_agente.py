@@ -436,3 +436,28 @@ def test_en_vivo_por_http(tmp_path, monkeypatch):
         assert r.text.startswith("retry: 3000") and "event: log" in r.text
     finally:
         s.shutdown()
+
+
+def test_usa_descripcion_y_sueltos(tmp_path, monkeypatch):
+    archivo = tmp_path / "a.toml"
+    archivo.write_text('[usa]\ncola = ["bakery.bakers"]\n"mapo-*" = ["bakery.wsl-debian"]\n', "utf-8")
+    cfg = agente.cargar(archivo)
+    assert cfg.usa == (("cola", ("bakery.bakers",)), ("mapo-*", ("bakery.wsl-debian",)))
+    archivo.write_text('[usa]\ncola = ["bakers"]\n', "utf-8")  # sin proyecto
+    with pytest.raises(SystemExit):
+        agente.cargar(archivo)
+    monkeypatch.setattr(agente, "WINDOWS", True)
+    tareas = [{"nombre": "cola", "estado": "Running", "resultado": 267009, "inicio": None, "siguiente": None, "descripcion": "Baja reels"},
+              {"nombre": "mapo-ocr", "estado": "Ready", "resultado": 0, "inicio": None, "siguiente": None, "descripcion": ""},
+              {"nombre": "mapo-mal", "estado": "Ready", "resultado": 1, "inicio": None, "siguiente": None, "descripcion": ""},
+              {"nombre": "mapo-respaldo", "estado": "Ready", "resultado": 0, "inicio": None, "siguiente": None, "descripcion": ""}]
+    monkeypatch.setattr(agente, "_ps", lambda c, t=30: agente.json.dumps(tareas))
+    lat = tmp_path / "lat"
+    lat.mkdir()
+    agente.escribir_latido(lat, "mapo", "respaldo", 24, 0, usa=("bakery.wsl-debian", "mapo.db"))
+    cfg = agente.Config("fresa", latidos=lat, usa=cfg.usa, proyectos=(("mapo-*", "mapo"),))
+    s = {x["nombre"]: x for x in agente.servicios(cfg)}
+    assert (s["cola"]["usa"], s["cola"]["descripcion"]) == (["bakery.bakers"], "Baja reels")
+    assert s["mapo-respaldo"]["usa"] == ["bakery.wsl-debian", "mapo.db"]  # sin repetir lo del latido
+    # Un trabajo de una vez que terminó bien va aparte; uno que falló o un proceso con latido, no
+    assert [s[n]["suelto"] for n in ("cola", "mapo-ocr", "mapo-mal", "mapo-respaldo")] == [False, True, False, False]

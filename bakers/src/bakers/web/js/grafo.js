@@ -2,11 +2,16 @@
 // flecha va de lo que se usa a quien lo usa, según lo que declara el latido (`--usa`). Solo se ve: aquí no se edita
 // lógica. Las fichas son botones de HTML sobre un SVG con las flechas, así el foco y el texto son los del navegador.
 // Dónde quedó cada ficha se guarda en este navegador, como los colores: el teléfono y el escritorio no se acomodan igual.
+// Cada proyecto es una caja que rodea a sus fichas (se recalcula al mover una), así se ve qué es de qué aunque no haya
+// flechas. Los trabajos de una vez que ya terminaron bien se ocultan salvo que se pidan.
 import { el, svg } from "./util.js";
 
-const CLAVE = "bakery.grafo";
-const ANCHO = 190, ALTO = 70;   // los de `.nodo-grafo` en panel.css
-const PASO_X = 250, PASO_Y = 94, MARGEN = 16;
+const CLAVE = "bakery.grafo.2";  // .2: fichas más chicas y cajas; las posiciones de antes ya no caben
+const ANCHO = 164, ALTO = 46;    // los de `.nodo-grafo` en panel.css
+const PASO_X = 196, PASO_Y = 58, MARGEN = 16;
+const RELLENO = 12, TITULO = 24, ENTRE_CAJAS = 28;  // de la caja de un proyecto
+const MAX_FILAS = 5;             // una columna de una caja no pasa de esto: lo demás sigue en otra columna
+const BASE = "bakery";
 const REJILLA = 8;              // al soltar, la ficha cae en múltiplos de esto
 const UMBRAL = 4;               // px: menos que esto es un clic con el pulso movido, no un arrastre
 const FLECHAS = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
@@ -28,7 +33,8 @@ export function aristas(nodos) {
       const candidatos = nodos.filter(x => x.ids.includes(id));
       let de = candidatos.find(x => x.maquina === n.maquina) || candidatos[0] || huecas.get(id);
       if (!de) {
-        de = { clave: `?/${id}`, ids: [id], maquina: "", titulo: id, bajo: "nadie lo reporta", estado: "no se ve", clase: "e-pendiente", mal: true, usa: [] };
+        de = { clave: `?/${id}`, ids: [id], maquina: "", proyecto: id.split(".")[0], titulo: id.split(".").slice(1).join("."),
+          bajo: "nadie lo reporta", estado: "no se ve", clase: "e-pendiente", mal: true, usa: [] };
         huecas.set(id, de);
       }
       if (de !== n && !res.some(r => r.de === de.clave && r.a === n.clave)) res.push({ de: de.clave, a: n.clave });
@@ -37,45 +43,69 @@ export function aristas(nodos) {
   return { aristas: res, nodos: [...nodos, ...huecas.values()] };
 }
 
-// Acomodo inicial: lo conectado en columnas, de lo que se usa a quien lo usa; abajo lo suelto, en renglones
+// Acomodo inicial: una caja por proyecto (Bakery primero, luego las más grandes), acomodadas en renglones al ancho
+// visible. Dentro de cada caja, lo conectado en columnas de lo que se usa a quien lo usa; lo suelto, al final.
 export function acomodar(nodos, flechas, anchoVisible) {
-  const padres = new Map(nodos.map(n => [n.clave, flechas.filter(f => f.a === n.clave).map(f => f.de)]));
-  const unidos = new Set(flechas.flatMap(f => [f.de, f.a]));
-  const nivel = new Map();
-  const medir = (c, camino = new Set()) => {
-    if (nivel.has(c)) return nivel.get(c);
-    if (camino.has(c)) return 0;  // un ciclo declarado no cuelga la página
-    const previos = padres.get(c).map(p => medir(p, new Set([...camino, c])) + 1);
-    nivel.set(c, Math.max(0, ...previos));
-    return nivel.get(c);
-  };
-  const columnas = [];
-  for (const n of nodos) if (unidos.has(n.clave)) (columnas[medir(n.clave)] ||= []).push(n.clave);
-  const pos = {}, renglon = new Map();
-  let abajo = 0;
-  for (let x = 0; x < columnas.length; x++) {  // por índice: con ciclos puede quedar una columna vacía
-    const media = (c) => {
-      const ys = padres.get(c).filter(p => renglon.has(p)).map(p => renglon.get(p));
-      return ys.length ? ys.reduce((a, b) => a + b, 0) / ys.length : Infinity;
+  const ancho = Math.max(anchoVisible, 640);
+  const grupos = new Map();
+  for (const n of nodos) grupos.set(n.proyecto, [...(grupos.get(n.proyecto) || []), n]);
+  const orden = [...grupos].sort(([a, xs], [b, ys]) => (b === BASE) - (a === BASE) || ys.length - xs.length || a.localeCompare(b, "es"));
+  const pos = {};
+  let x = MARGEN, y = MARGEN, altoRenglon = 0;
+  for (const [, ns] of orden) {
+    const claves = new Set(ns.map(n => n.clave));
+    const dentro = flechas.filter(f => claves.has(f.de) && claves.has(f.a));
+    const padres = new Map(ns.map(n => [n.clave, dentro.filter(f => f.a === n.clave).map(f => f.de)]));
+    const unidos = new Set(dentro.flatMap(f => [f.de, f.a]));
+    const nivel = new Map();
+    const medir = (c, camino = new Set()) => {
+      if (nivel.has(c)) return nivel.get(c);
+      if (camino.has(c)) return 0;  // un ciclo declarado no cuelga la página
+      nivel.set(c, Math.max(0, ...padres.get(c).map(p => medir(p, new Set([...camino, c])) + 1)));
+      return nivel.get(c);
     };
-    const col = (columnas[x] || []).map(c => [c, media(c)]).sort((a, b) => (a[1] === b[1] ? 0 : a[1] - b[1]));
-    col.forEach(([c], y) => {
-      renglon.set(c, y);
-      pos[c] = [MARGEN + x * PASO_X, MARGEN + y * PASO_Y];
-      abajo = Math.max(abajo, y + 1);
-    });
+    const porNivel = [];
+    for (const n of ns) if (unidos.has(n.clave)) (porNivel[medir(n.clave)] ||= []).push(n.clave);
+    const renglon = new Map(), columnas = [];
+    for (const col of porNivel.filter(Boolean)) {
+      const media = (c) => {
+        const ys = padres.get(c).filter(p => renglon.has(p)).map(p => renglon.get(p));
+        return ys.length ? ys.reduce((a, b) => a + b, 0) / ys.length : Infinity;
+      };
+      const orden_ = col.map(c => [c, media(c)]).sort((a, b) => (a[1] === b[1] ? 0 : a[1] - b[1])).map(([c]) => c);
+      for (let i = 0; i < orden_.length; i += MAX_FILAS) {
+        const tramo = orden_.slice(i, i + MAX_FILAS);
+        tramo.forEach((c, k) => renglon.set(c, k));
+        columnas.push(tramo);
+      }
+    }
+    const sueltas = ns.filter(n => !unidos.has(n.clave)).map(n => n.clave);
+    for (let i = 0; i < sueltas.length; i += MAX_FILAS) columnas.push(sueltas.slice(i, i + MAX_FILAS));
+    const filas = Math.max(...columnas.map(c => c.length));
+    const w = columnas.length * PASO_X - (PASO_X - ANCHO) + 2 * RELLENO;
+    const h = filas * PASO_Y - (PASO_Y - ALTO) + 2 * RELLENO + TITULO;
+    if (x > MARGEN && x + w > ancho - MARGEN) { x = MARGEN; y += altoRenglon + ENTRE_CAJAS; altoRenglon = 0; }
+    columnas.forEach((col, cx) => col.forEach((c, cy) => { pos[c] = [x + RELLENO + cx * PASO_X, y + TITULO + RELLENO + cy * PASO_Y]; }));
+    x += w + ENTRE_CAJAS;
+    altoRenglon = Math.max(altoRenglon, h);
   }
-  const porRenglon = Math.max(1, Math.floor((anchoVisible - MARGEN) / (ANCHO + 24)));
-  const inicio = MARGEN + abajo * PASO_Y + (abajo ? 24 : 0);
-  nodos.filter(n => !unidos.has(n.clave)).forEach((n, i) => {
-    pos[n.clave] = [MARGEN + (i % porRenglon) * (ANCHO + 24), inicio + Math.floor(i / porRenglon) * PASO_Y];
-  });
   return pos;
+}
+
+// [proyecto, x, y, ancho, alto] de la caja de cada proyecto, alrededor de donde estén sus fichas
+function cajas(nodos, pos) {
+  const grupos = new Map();
+  for (const n of nodos) grupos.set(n.proyecto, [...(grupos.get(n.proyecto) || []), pos[n.clave]]);
+  return [...grupos].map(([p, ps]) => {
+    const x = Math.min(...ps.map(q => q[0])) - RELLENO, y = Math.min(...ps.map(q => q[1])) - RELLENO - TITULO;
+    return [p, x, y, Math.max(...ps.map(q => q[0])) + ANCHO + RELLENO - x, Math.max(...ps.map(q => q[1])) + ALTO + RELLENO - y];
+  });
 }
 
 export function crear(alElegir) {
   let movidas = leer();      // solo lo que alguien movió; lo demás se acomoda solo
   let pos = {}, nodos = [], flechas = [], elegida = null, arrastre = null, pendiente = null;
+  let conSueltos = false;    // los trabajos de una vez que ya terminaron bien, ocultos por defecto
   const fichas = new Map();  // clave -> botón: se reusan entre consultas para no perder el foco
   const punta = (id) => {
     const m = svg("marker", { id, viewBox: "0 0 8 8", refX: 7, refY: 4, markerWidth: 8, markerHeight: 8, orient: "auto", markerUnits: "userSpaceOnUse" });
@@ -87,9 +117,12 @@ export function crear(alElegir) {
   const capa = svg("svg", { class: "flechas", "aria-hidden": "true" });
   const plano = el("div", { class: "plano" }, capa);
   const marco = el("div", { class: "marco-grafo", role: "group", "aria-label": "Grafo de procesos y servicios", "aria-describedby": "grafo-ayuda" }, plano);
+  const botonSueltos = el("button", { type: "button", class: "boton", "aria-pressed": "false",
+    onclick: () => { conSueltos = !conSueltos; pintar(nodosDados); } });
   const raiz = el("div", { class: "pila" },
     el("div", { class: "fila" },
-      el("p", { class: "ayuda", id: "grafo-ayuda" }, "La flecha va de lo que se usa a quien lo usa. Arrastra una ficha para moverla, o enfócala y usa las flechas del teclado (con Mayús, más lejos)."),
+      el("p", { class: "ayuda", id: "grafo-ayuda" }, "Cada caja es un proyecto y la flecha va de lo que se usa a quien lo usa. Arrastra una ficha para moverla, o enfócala y usa las flechas del teclado (con Mayús, más lejos)."),
+      botonSueltos,
       el("button", { type: "button", class: "boton", onclick: () => { movidas = {}; guardar(movidas); pintar(nodosDados); } }, "Acomodar solo")),
     marco);
   let nodosDados = [];
@@ -101,14 +134,19 @@ export function crear(alElegir) {
   }
 
   function trazar() {
-    const ancho = Math.max(0, ...Object.values(pos).map(p => p[0])) + ANCHO + MARGEN;
-    const alto = Math.max(0, ...Object.values(pos).map(p => p[1])) + ALTO + MARGEN;
+    const marcos = cajas(nodos, pos);
+    const ancho = Math.max(0, ...marcos.map(c => c[1] + c[3])) + MARGEN;
+    const alto = Math.max(0, ...marcos.map(c => c[2] + c[4])) + MARGEN;
     plano.style.width = `${ancho}px`;
     plano.style.height = `${alto}px`;
     capa.setAttribute("width", ancho);
     capa.setAttribute("height", alto);
     const mal = new Set(nodos.filter(n => n.mal).map(n => n.clave));
-    capa.replaceChildren(defs, ...flechas.map(({ de, a }) => {
+    const conMal = new Set(nodos.filter(n => n.mal).map(n => n.proyecto));
+    capa.replaceChildren(defs, ...marcos.flatMap(([p, x, y, w, h]) => [
+      svg("rect", { x, y, width: w, height: h, rx: 10, class: `caja-proyecto${conMal.has(p) ? " con-mal" : ""}` }),
+      Object.assign(svg("text", { x: x + 12, y: y + 17, class: "titulo-caja" }), { textContent: p })]),
+    ...flechas.map(({ de, a }) => {
       const [x1, y1] = [pos[de][0] + ANCHO, pos[de][1] + ALTO / 2], [x2, y2] = [pos[a][0], pos[a][1] + ALTO / 2];
       const t = Math.max(40, Math.abs(x2 - x1) / 2);  // qué tanto sale derecha antes de doblar
       const tono = elegida === de || elegida === a ? "viva" : mal.has(de) ? "mal" : "";
@@ -182,7 +220,11 @@ export function crear(alElegir) {
   function pintar(dados) {
     if (arrastre) { pendiente = dados; return; }  // una consulta a medio arrastre no le quita la ficha a nadie
     nodosDados = dados;
-    ({ aristas: flechas, nodos } = aristas(dados));
+    const sueltos = dados.filter(n => n.suelto).length;
+    botonSueltos.hidden = !sueltos;
+    botonSueltos.setAttribute("aria-pressed", String(conSueltos));
+    botonSueltos.textContent = `Trabajos de una vez (${sueltos})`;
+    ({ aristas: flechas, nodos } = aristas(conSueltos ? dados : dados.filter(n => !n.suelto)));
     pos = { ...acomodar(nodos, flechas, marco.clientWidth) };
     for (const n of nodos) if (movidas[n.clave]) pos[n.clave] = movidas[n.clave];
     const vivas = new Set(nodos.map(n => n.clave));
@@ -194,7 +236,8 @@ export function crear(alElegir) {
       b.classList.toggle("hueca", !n.maquina);
       b.title = `${n.titulo}: ${n.estado}`;
       b.setAttribute("aria-label", [n.titulo, n.bajo, n.estado, usa.length ? `usa ${usa.join(", ")}` : null].filter(Boolean).join(", "));
-      b.replaceChildren(el("span", { class: "bajo" }, n.bajo), el("b", {}, n.titulo), el("span", { class: `estado ${n.clase}` }, n.estado));
+      if (n.desc) b.title = `${n.titulo}: ${n.desc} (${n.estado})`;
+      b.replaceChildren(el("b", {}, n.titulo), el("span", { class: "estado" }, el("span", { class: n.clase }, n.estado), n.maquina ? ` · ${n.maquina}` : ""));
       colocar(n.clave);
     }
     if (elegida && !vivas.has(elegida)) elegida = null;
