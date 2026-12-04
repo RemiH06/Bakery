@@ -1,3 +1,4 @@
+import subprocess
 import sys
 import threading
 from http.server import ThreadingHTTPServer
@@ -372,6 +373,23 @@ def test_desplegar_con_comando_fijo(tmp_path, monkeypatch):
     assert agente.atender(cfg, "POST", "/api/despliegue", {}, {"proyecto": "otro", "accion": "desplegar"})[0] == 404
     assert agente.atender(cfg, "POST", "/api/despliegue", {}, {"proyecto": "senku", "accion": "--force"})[0] == 400
     assert (tmp_path / "cd" / "senku.log").read_text("utf-8") == "arranco\n"  # su salida va al log que se ve en vivo
+
+
+def test_desplegar_por_systemd(tmp_path, monkeypatch):
+    """En la Pi: arranca la unidad del proyecto y la acción, sin sufijos ni log propio (ProtectSystem=strict)."""
+    corridas = []
+
+    def run(argv, **k):
+        corridas.append(argv)
+        return subprocess.CompletedProcess(argv, 1 if "otro" in argv[-1] else 0, "", "Access denied")
+
+    monkeypatch.setattr(agente.subprocess, "run", run)
+    cfg = agente.Config("yi", latidos=tmp_path, despliegues={"tabularium": ("systemd",), "otro": ("systemd",)})
+    assert agente.atender(cfg, "POST", "/api/despliegue", {}, {"proyecto": "tabularium", "accion": "desplegar"})[0] == 202
+    assert corridas == [["systemctl", "--no-ask-password", "start", "--no-block", "bakery-cd-desplegar@tabularium.service"]]
+    codigo, cuerpo = agente.atender(cfg, "POST", "/api/despliegue", {}, {"proyecto": "otro", "accion": "auto"})
+    assert codigo == 502 and "Access denied" in cuerpo["error"]  # polkit dijo que no: se ve en el panel
+    assert not (tmp_path / "cd").exists()
 
 
 def test_seguir_un_log(tmp_path):

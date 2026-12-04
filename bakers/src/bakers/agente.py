@@ -506,6 +506,10 @@ def proyecto_de(cfg: Config, nombre: str) -> str:
 
 CD = "cd"
 SUFIJOS = {"desplegar": ("--aprobar",), "auto": ("--modo", "auto"), "manual": ("--modo", "manual")}
+# En una Pi el agente corre como `bakery-agente` y el proyecto como su usuario: `proyecto = ["systemd"]` arranca la
+# unidad `bakery-cd-ACCION@PROYECTO.service` que agente-setup.sh instala con ese usuario y que polkit le deja
+# arrancar (solo `start`, solo esas). La unidad escribe su propia salida al log del despliegue.
+SYSTEMD = ("systemd",)
 ETAPAS = ("", "respaldar", "desplegar", "salud", "reversa")  # "" = en reposo
 COMMIT = re.compile(r"[0-9a-f]{7,40}")
 ETAPA_VIEJA = 3600  # s: una etapa sin cambios en una hora es de un cd.sh que murió a medias
@@ -581,6 +585,16 @@ def desplegar(cfg: Config, proyecto: str, que: str) -> dict:
         raise AgenteError(f"acción desconocida: {que!r}")
     if not (argv := cfg.despliegues.get(proyecto)):
         raise AgenteError(f"{proyecto!r} no está en `despliegues` de {cfg.nombre}", 404)
+    if argv == SYSTEMD:
+        unidad = f"bakery-cd-{que}@{proyecto}.service"
+        try:
+            r = subprocess.run(["systemctl", "--no-ask-password", "start", "--no-block", unidad],
+                               capture_output=True, text=True, timeout=15)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            raise AgenteError(f"systemctl no respondió: {e}", 502) from None
+        if r.returncode:
+            raise AgenteError(f"{unidad}: {(r.stderr or r.stdout).strip()[:300]}", 502)
+        return {"proyecto": proyecto, "accion": que, "lanzado": True}
     with _lanzar:
         if _lanzado(proyecto):
             raise AgenteError(f"ya hay una orden en curso para {proyecto}", 409)

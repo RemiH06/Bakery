@@ -3,7 +3,7 @@
 # Uso, en la máquina: sudo ./agente-setup.sh [ruta/a/agente.py]
 #   Por defecto toma agente.py junto a este script o, en un clon del repo, bakers/src/bakers/agente.py.
 # La primera vez deja una plantilla en /etc/bakery-agente.toml y se detiene: llénala y vuelve a correrlo.
-# Cada vez que cambien `acciones` en la configuración, volver a correrlo (rehace la regla de polkit).
+# Cada vez que cambien `acciones` o `[despliegues]` en la configuración, volver a correrlo (rehace la regla de polkit).
 set -euo pipefail
 [[ $EUID -eq 0 ]] || { echo "Córrelo con sudo" >&2; exit 1; }
 aqui="$(cd "$(dirname "$0")" && pwd)"
@@ -52,6 +52,9 @@ acciones = []      # las que se pueden iniciar, detener y reiniciar (también en
 
 [ordenes]
 # despertar-pixilate = ["/usr/local/bin/wake-pixilate"]
+
+[despliegues]
+# tabularium = ["systemd"]          # CD con cd.sh: «Desplegar ya» y el modo desde el panel (ver remote/README.md)
 EOF
   chown root:bakery-agente "$config"; chmod 640 "$config"
   echo "Plantilla en $config: llénala y vuelve a correr este script."
@@ -59,8 +62,9 @@ EOF
 fi
 chown root:bakery-agente "$config"; chmod 640 "$config"
 
-# La configuración la valida el mismo agente (falla aquí y no al arrancar el servicio)
-acciones="$(python3 -I - "$config" <<'EOF'
+# La configuración la valida el mismo agente (falla aquí y no al arrancar el servicio). Renglón 1: las unidades de
+# `acciones`; renglón 2: las de los despliegues por systemd (`proyecto = ["systemd"]` en [despliegues]).
+unidades="$(python3 -I - "$config" <<'EOF'
 import sys
 sys.path.insert(0, "/opt/bakery-agente")
 import agente
@@ -68,8 +72,35 @@ cfg = agente.cargar(__import__("pathlib").Path(sys.argv[1]))
 if not cfg.usuarios:
     sys.exit("Falta `usuarios` en la configuración")
 print(" ".join(f'"{a}.service"' for a in cfg.acciones))
+print(" ".join(f'"bakery-cd-{q}@{p}.service"' for p, argv in cfg.despliegues.items() if argv == agente.SYSTEMD
+               for q in agente.SUFIJOS))
 EOF
 )"
+acciones="$(sed -n 1p <<< "$unidades")"
+despliegues="$(sed -n 2p <<< "$unidades")"
+
+# CD (remote/debian/cd.sh): «Desplegar ya» y el modo desde el panel. Una plantilla por acción, con el usuario que
+# corrió sudo (dueño de los clones y de ~/.local/lib/bakery-cd); el agente solo puede arrancarlas (polkit, abajo) y
+# no elige ningún argumento: el proyecto es el nombre de la instancia y cd.sh lo valida.
+casa="$(getent passwd "$dueno" | cut -d: -f6)"
+install -d -o "$dueno" -g bakery-latidos -m 2775 /var/lib/bakery/latidos/cd
+for par in "desplegar:--aprobar" "auto:--modo auto" "manual:--modo manual"; do
+  cat > "/etc/systemd/system/bakery-cd-${par%%:*}@.service" <<EOF
+[Unit]
+Description=CD de Bakery: ${par%%:*} %i (cd.sh, pedido desde el panel)
+
+[Service]
+Type=oneshot
+User=$dueno
+Group=$dueno
+SupplementaryGroups=bakery-latidos
+# systemctl --user de los despliegues (Tabularium) necesita el bus del usuario
+Environment=XDG_RUNTIME_DIR=/run/user/$(id -u "$dueno")
+ExecStart=$casa/.local/lib/bakery-cd/cd.sh %i ${par#*:}
+StandardOutput=append:/var/lib/bakery/latidos/cd/%i.log
+StandardError=append:/var/lib/bakery/latidos/cd/%i.log
+EOF
+done
 
 # polkit: el agente puede iniciar, detener y reiniciar solo las unidades de `acciones`, sin sudo (el servicio
 # corre con NoNewPrivileges, que de todos modos impediría sudo)
@@ -80,6 +111,11 @@ polkit.addRule(function (action, subject) {
     var unidades = [${acciones// /, }];
     var verbos = ["start", "stop", "restart"];
     if (unidades.indexOf(action.lookup("unit")) >= 0 && verbos.indexOf(action.lookup("verb")) >= 0) {
+      return polkit.Result.YES;
+    }
+    // Despliegues: solo arrancarlos (no detener uno a medias)
+    var despliegues = [${despliegues// /, }];
+    if (despliegues.indexOf(action.lookup("unit")) >= 0 && action.lookup("verb") == "start") {
       return polkit.Result.YES;
     }
     return polkit.Result.NO;
