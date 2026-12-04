@@ -30,7 +30,7 @@ for p in "$@"; do
   [[ -f "$conf/$p.conf" ]] || { echo "Falta $conf/$p.conf: ver la cabecera de $script" >&2; exit 1; }
   renglon="*/5 * * * * $destino/$script $p"
   if ! crontab -l 2>/dev/null | grep -qxF "$renglon"; then
-    (crontab -l 2>/dev/null; echo "$renglon") | crontab -
+    { crontab -l 2>/dev/null || true; echo "$renglon"; } | crontab -  # sin crontab previo, `crontab -l` falla y set -e cortaba antes del echo
     echo "Cron: $script $p cada 5 min"
   fi
 done
