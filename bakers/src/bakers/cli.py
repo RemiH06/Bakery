@@ -35,6 +35,7 @@ def main() -> None:
     cs.add_parser("estado", help="bajados, pendientes, fallidos y próximo intento")
     cs.add_parser("reintentar", help="regresa los fallidos a la cola").add_argument(
         "--tipo", choices=("enlace", "bloqueo", "analisis"), help="solo los de este error (por defecto, todos)")
+    cs.add_parser("reanudar", help="quita la pausa de Instagram (la del freno o una a mano)")
     cp = cs.add_parser("panel", help="panel de control: explorador de la inspo y la cola, para el tailnet")
     cp.add_argument("--puerto", type=int, default=panel.PUERTO)
     cp.add_argument("--logs", help="carpeta con los .log de las tareas (p. ej. ~/bakery-jobs)")
@@ -68,7 +69,7 @@ def main() -> None:
             res = {"agregar": lambda: cola.agregar(a.archivo), "bajar": lambda: cola.bajar(a.tope),
                    "analizar": lambda: cola.analizar(a.destino, a.lote, a.modelo, a.min_libre, a.clases),
                    "reclasificar": lambda: cola.reclasificar(a.destino, a.clases, a.revisar), "estado": cola.estado,
-                   "reintentar": lambda: cola.reintentar(a.tipo)}[a.accion]()
+                   "reintentar": lambda: cola.reintentar(a.tipo), "reanudar": cola.reanudar}[a.accion]()
         elif a.cmd == "archivar":
             if not a.urls and not a.carpeta:
                 ap.error("archivar pide enlaces o --carpeta")

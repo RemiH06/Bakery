@@ -400,3 +400,27 @@ def test_un_solo_analizar_a_la_vez(reloj):
             cola.analizar("notas")
         with cola._candado():  # no choca con `bajar`
             pass
+
+
+def test_bloqueos_seguidos_la_detienen_hasta_reanudar(monkeypatch, reloj, tmp_path):
+    # 2026-12-03: con la sesión cerrada, la cola tocó Instagram cada 2 a 3 h durante un día y medio
+    monkeypatch.setattr(cola, "REVISAR", 10**6)
+    ahora, _ = reloj
+    llamadas = _descargas(monkeypatch, tmp_path, {
+        c: ["yt-dlp falló (1): ERROR: [Instagram] HTTP Error 401: Unauthorized"] for c in ("AAA", "BBB")})
+    cola.agregar(_enlaces(tmp_path, *(f"https://www.instagram.com/reel/{c}/" for c in ("AAA", "BBB", "CCC"))))
+    empezo = ahora[0]
+    cola.bajar()
+    assert llamadas[:2] == ["AAA", "BBB"]
+    assert ahora[0] - empezo >= timedelta(days=cola.DETENIDA)  # tras el segundo, nada en un mes
+    assert cola.reanudar() == {"en_cola": 0} and cola.estado()["proximo"] is None
+
+
+def test_una_descarga_buena_reinicia_el_freno(monkeypatch, reloj, tmp_path):
+    monkeypatch.setattr(cola, "REVISAR", 10**6)
+    _, dormidas = reloj
+    _descargas(monkeypatch, tmp_path, {
+        c: ["HTTP Error 400: Bad Request"] for c in ("AAA", "CCC")})
+    cola.agregar(_enlaces(tmp_path, *(f"https://www.instagram.com/reel/{c}/" for c in ("AAA", "BBB", "CCC"))))
+    cola.bajar()
+    assert max(dormidas) < 86400  # bloqueo, bajada, bloqueo: nunca dos seguidos

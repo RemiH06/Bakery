@@ -28,10 +28,12 @@ from .core import BakerError
 COLA = Path.home() / ".bakers" / "cola"  # fuera del repo: son los enlaces de Remi
 ESTADO = COLA / "cola.json"
 ERRORES = COLA / "errores.jsonl"
-TOPE = 30                 # descargas por día; con 100 Instagram cerró la sesión (2026-11-11): ver el README
+TOPE = 15                 # descargas por día; con 100 (2026-11-11) y con 30 en ráfaga (2026-12-02) cerró la sesión
 HORAS = range(9, 23)      # solo baja de 9:00 a 22:59, como alguien despierto
-ENTRE = (300, 900)        # segundos entre descargas: repartidas en el día, no en ráfaga
+ENTRE = (1500, 3000)      # segundos entre descargas: 15 repartidas en el día, no en ráfaga de mañana
 BLOQUEO = (7200, 10800)   # segundos tras un error de Instagram
+FRENO = 2                 # bloqueos seguidos de Instagram que la detienen hasta `reanudar`: insistir es otra señal
+DETENIDA = 30             # días de la pausa del freno; en la práctica, hasta que Remi reanude
 ENTRE_OTROS = (60, 180)   # segundos entre descargas de un mismo sitio sin sesión: no hay cuenta que cuidar, sí la IP
 REVISAR = 300             # segundos a lo más dormido: un enlace de otro sitio no espera la pausa de Instagram
 DESACORTAR = 8            # segundos en total para resolver los enlaces cortos de un texto
@@ -293,6 +295,11 @@ def bajar(tope: int = TOPE) -> dict:
                     if tipo == "bloqueo":
                         item["intentos"] += 1
                         _pausa(e, random.uniform(*BLOQUEO), "bloqueo" if sitio else "Instagram", sitio)
+                        if not sitio:
+                            e["bloqueos_seguidos"] = e.get("bloqueos_seguidos", 0) + 1
+                        if not sitio and e["bloqueos_seguidos"] >= FRENO:
+                            _pausa(e, DETENIDA * 86400, f"detenida tras {FRENO} bloqueos seguidos (¿sesión cerrada?): "
+                                   "revisar el Firefox y `baker cola reanudar`")
                     else:  # un enlace roto también fue una petición al sitio
                         _pausa(e, random.uniform(*entre), "entre descargas", sitio)
                     if tipo == "enlace" or item["intentos"] >= STRIKES:
@@ -305,6 +312,8 @@ def bajar(tope: int = TOPE) -> dict:
             def listo(e: dict) -> None:
                 e["items"][clave].update(estado="bajado", video=str(video), error=None)
                 e["bajados_hoy"] += not sitio
+                if not sitio:
+                    e["bloqueos_seguidos"] = 0
                 _pausa(e, random.uniform(*entre), "entre descargas", sitio)
 
             e = _cambiar(listo)
@@ -331,6 +340,12 @@ def reintentar(tipo: str | None = None) -> dict:
 
     e = _cambiar(fn)
     return {**cuenta, "en_cola": sum(i["estado"] == "pendiente" for i in e["items"].values())}
+
+
+def reanudar() -> dict:
+    """Quita la pausa de Instagram, sea la del freno o una puesta a mano. Las de otros sitios se quedan."""
+    e = _cambiar(lambda e: e.update(pausa_hasta=None, motivo=None, bloqueos_seguidos=0))
+    return {"en_cola": sum(i["estado"] == "pendiente" for i in e["items"].values())}
 
 
 def anotar_clase(nota: str, url: str | None, clase: str, destino: str, rehacer: bool = False, vio: str = "") -> str | None:
