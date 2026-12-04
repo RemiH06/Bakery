@@ -34,4 +34,4 @@ for p in "$@"; do
     echo "Cron: $script $p cada 5 min"
   fi
 done
-echo "Listo. Log de cada proyecto: ~/.local/state/bakery-cd/PROYECTO.log"
+echo "Listo. Log y estado de cada proyecto: $latidos/cd/PROYECTO.log y .json (el panel los sigue en vivo)"
