@@ -122,6 +122,7 @@ def test_json_vacio_es_bloqueo_y_enlace_roto_espera(monkeypatch, reloj, tmp_path
 
 
 def test_tres_bloqueos_marcan_el_enlace(monkeypatch, reloj, tmp_path):
+    monkeypatch.setattr(cola, "REVISAR", 10**6)  # el freno pausa 30 días: en un solo sueño
     _descargas(monkeypatch, tmp_path, {"AAA": ["login required"] * 3})
     cola.agregar(_enlaces(tmp_path, "https://www.instagram.com/reel/AAA/"))
     assert cola.bajar()["conteo"] == {"fallido": 1}
@@ -159,7 +160,7 @@ def test_tope_espera_al_dia_siguiente(monkeypatch, reloj, tmp_path):
     _descargas(monkeypatch, tmp_path, {})
     cola.agregar(_enlaces(tmp_path, "https://www.instagram.com/reel/AAA/", "https://www.instagram.com/reel/BBB/"))
     cola.bajar(tope=1)
-    assert ahora[0].date().isoformat() == "2026-10-29" and 9 <= ahora[0].hour < 10
+    assert ahora[0].date().isoformat() == "2026-10-29" and ahora[0].hour == cola.HORAS.start
 
 
 def test_un_solo_bajar_a_la_vez(reloj):
@@ -274,7 +275,7 @@ def test_cada_sitio_a_su_ritmo(monkeypatch, reloj, tmp_path):
 
 def test_enlace_nuevo_de_otro_sitio_no_espera_la_pausa_de_instagram(monkeypatch, reloj, tmp_path):
     ahora, _ = reloj
-    ahora[0] = ahora[0].replace(hour=23, minute=30)  # Instagram espera hasta mañana
+    ahora[0] = ahora[0].replace(hour=cola.HORAS.start - 1, minute=30)  # Instagram espera a que abra la ventana
     llamadas = _descargas(monkeypatch, tmp_path, {})
     cola.agregar(_enlaces(tmp_path, "https://www.instagram.com/reel/AAA/"))
     dormir, veces = cola._dormir_hasta, []
@@ -300,6 +301,7 @@ def test_video_local_lee_sus_metadatos(tmp_path):
 
 
 def test_reintentar_por_tipo(monkeypatch, reloj, tmp_path):
+    monkeypatch.setattr(cola, "REVISAR", 10**6)  # el freno pausa 30 días: en un solo sueño
     _descargas(monkeypatch, tmp_path, {
         "AAA": ["yt-dlp falló (1): ERROR: [Instagram] AAA: No video formats found!"],
         "BBB": ["login required"] * 3})

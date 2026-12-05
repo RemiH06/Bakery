@@ -85,7 +85,7 @@ export function crear(raiz, refrescar) {
     resumen.replaceChildren(
       // El panel no sabe todavía si la tarea `cola` corre (fase 3): solo dice si la cola tiene una pausa
       indicador("Instagram", enPausa ? "En pausa" : "Sin pausa",
-        enPausa ? `${r.motivo}; sigue ${hora(r.proximo)}` : "si la tarea corre, baja de 9:00 a 22:59 con 25 a 50 min entre una y otra"),
+        enPausa ? `${r.motivo}; sigue ${hora(r.proximo)}` : "si la tarea corre, baja de 8:00 a 23:59 con 25 a 30 min entre una y otra"),
       indicador("Bajadas hoy de Instagram", `${r.bajados_hoy} de ${d.tope}`, r.bajados_hoy >= d.tope ? "tope lleno: sigue mañana" : null, medidor),
       indicador("Disco", `${d.libre_gb} GB libres`, `analizar pide ${d.min_libre} GB`),
       indicador("Fallidos", String(fallidos), fallidos ? "se reintentan abajo" : "ninguno",

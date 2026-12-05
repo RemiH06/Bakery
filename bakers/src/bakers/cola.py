@@ -28,9 +28,9 @@ from .core import BakerError
 COLA = Path.home() / ".bakers" / "cola"  # fuera del repo: son los enlaces de Remi
 ESTADO = COLA / "cola.json"
 ERRORES = COLA / "errores.jsonl"
-TOPE = 15                 # descargas por día; con 100 (2026-11-11) y con 30 en ráfaga (2026-12-02) cerró la sesión
-HORAS = range(9, 23)      # solo baja de 9:00 a 22:59, como alguien despierto
-ENTRE = (1500, 3000)      # segundos entre descargas: 15 repartidas en el día, no en ráfaga de mañana
+TOPE = 35                 # descargas por día, con cuenta desechable; con 100 (2026-11-11) y con 30 en ráfaga (2026-12-02) cerró la sesión
+HORAS = range(8, 24)      # solo baja de 8:00 a 23:59, como alguien despierto; con ENTRE caben ~33, no 35
+ENTRE = (1500, 1800)      # segundos entre descargas: el ritmo por hora es lo que delata, no el total del día
 BLOQUEO = (7200, 10800)   # segundos tras un error de Instagram
 FRENO = 2                 # bloqueos seguidos de Instagram que la detienen hasta `reanudar`: insistir es otra señal
 DETENIDA = 30             # días de la pausa del freno; en la práctica, hasta que Remi reanude
