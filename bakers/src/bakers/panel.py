@@ -365,6 +365,12 @@ def configurar(logs: str | None = None, bandeja: str | None = None, inspo: str |
     agente.muestrear()  # las gráficas de la hoja "Máquinas" ya traen historia al abrirla
 
 
+class _Servidor(ThreadingHTTPServer):
+    # En Windows, SO_REUSEADDR deja que un segundo panel haga bind al mismo puerto sin error y el
+    # viejo (huérfano, con código anterior) se queda con las conexiones: mejor que el nuevo falle
+    allow_reuse_address = os.name != "nt"
+
+
 def servir(puerto: int = PUERTO, logs: str | None = None, bandeja: str | None = None, inspo: str | None = None,
            doll_python: str | None = None) -> None:
     configurar(logs, bandeja, inspo, doll_python)
@@ -372,7 +378,7 @@ def servir(puerto: int = PUERTO, logs: str | None = None, bandeja: str | None = 
     # Leer y plegar ~450 notas tarda unos segundos: se hace al arrancar, no en la primera búsqueda
     threading.Thread(target=lambda: [c.notas() for c in _Panel.carpetas.values()], daemon=True).start()
     _Panel.usuarios = {u.strip() for u in os.environ.get("BAKERS_PANEL_USUARIOS", "").split(",") if u.strip()}
-    with ThreadingHTTPServer(("127.0.0.1", puerto), _Panel) as s:
+    with _Servidor(("127.0.0.1", puerto), _Panel) as s:
         print(f"[panel] http://127.0.0.1:{puerto} (publicar con `tailscale serve --bg --https={puerto} "
               f"http://127.0.0.1:{puerto}`)", flush=True)
         s.serve_forever()
