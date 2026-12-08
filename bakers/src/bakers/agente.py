@@ -846,11 +846,11 @@ def _responde(destino: str) -> dict:
     try:
         with urllib.request.build_opener(_NoSeguir).open(urllib.request.Request(destino, method="HEAD"), timeout=ESPERA_ENLACE) as r:
             codigo = r.status
-    except urllib.error.HTTPError as e:  # 3xx sin seguir, 401 de un login, 405 de quien no acepta HEAD: vivo
+    except urllib.error.HTTPError as e:  # 3xx sin seguir, 401 de un login, 405 o 501 de quien no acepta HEAD: vivo
         codigo = e.code
     except (OSError, ValueError) as e:
         return {"estado": "no responde", "detalle": str(getattr(e, "reason", e))[:200]}
-    return {"estado": "falla" if codigo >= 500 else "responde", "codigo": codigo}
+    return {"estado": "falla" if codigo >= 500 and codigo != 501 else "responde", "codigo": codigo}
 
 
 def enlaces(cfg: Config) -> dict:
