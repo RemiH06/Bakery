@@ -1,3 +1,4 @@
+import json
 import subprocess
 import sys
 import threading
@@ -479,3 +480,57 @@ def test_usa_descripcion_y_sueltos(tmp_path, monkeypatch):
     assert s["mapo-respaldo"]["usa"] == ["bakery.wsl-debian", "mapo.db"]  # sin repetir lo del latido
     # Un trabajo de una vez que terminó bien va aparte; uno que falló o un proceso con latido, no
     assert [s[n]["suelto"] for n in ("cola", "mapo-ocr", "mapo-mal", "mapo-respaldo")] == [False, True, False, False]
+
+
+def test_enlaces_en_vivo(tmp_path, monkeypatch):
+    """De `tailscale serve` y del /config de un túnel, con su proyecto por `[puertos]` y si su destino responde."""
+    from http.server import BaseHTTPRequestHandler
+
+    class Falso(BaseHTTPRequestHandler):
+        def do_HEAD(self):
+            self.send_response(401 if self.path == "/" else 404)
+            self.end_headers()
+
+        def do_GET(self):
+            cuerpo = json.dumps({"config": {"ingress": [
+                {"hostname": "mapo.ejemplo.dev", "path": None, "service": f"http://127.0.0.1:{vivo}"},
+                {"hostname": "mimbre.ejemplo.dev", "path": "^/entrega$", "service": "http://127.0.0.1:9"},
+                {"hostname": "raro.ejemplo.dev", "path": "^/a.*", "service": "http_status:404"},
+                {"hostname": "", "service": "http_status:404"}]}}).encode()
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(cuerpo)
+
+        def log_message(self, *_):
+            pass
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Falso) as s:
+        vivo = s.server_address[1]
+        threading.Thread(target=s.serve_forever, daemon=True).start()
+        serve = {"Web": {"pc.ts.net:443": {"Handlers": {"/": {"Proxy": f"http://127.0.0.1:{vivo}"}}},
+                         "pc.ts.net:8091": {"Handlers": {"/": {"Proxy": "http://127.0.0.1:9"}}}},
+                 "AllowFunnel": {"pc.ts.net:8091": True}}
+        monkeypatch.setattr(agente, "_correr", lambda argv, timeout=30: json.dumps(serve))
+        archivo = tmp_path / "a.toml"
+        archivo.write_text(f'tuneles = ["http://127.0.0.1:{vivo}"]\n[puertos]\n{vivo} = "mapo.web"\n9 = "bakery"\n', "utf-8")
+        cfg = agente.cargar(archivo)
+        res = agente.enlaces(cfg)
+        s.shutdown()
+    por_url = {x["url"]: x for x in res["enlaces"]}
+    assert res["errores"] == []
+    assert set(por_url) == {"https://pc.ts.net", "https://pc.ts.net:8091", "https://mapo.ejemplo.dev",
+                            "https://mimbre.ejemplo.dev/entrega", "https://raro.ejemplo.dev"}
+    assert (por_url["https://pc.ts.net"]["alcance"], por_url["https://pc.ts.net"]["estado"], por_url["https://pc.ts.net"]["codigo"]) == ("tailnet", "responde", 401)
+    assert (por_url["https://pc.ts.net:8091"]["alcance"], por_url["https://pc.ts.net:8091"]["via"]) == ("público", "funnel")
+    assert por_url["https://pc.ts.net:8091"]["estado"] == "no responde"
+    assert (por_url["https://mapo.ejemplo.dev"]["proyecto"], por_url["https://mapo.ejemplo.dev"]["servicio"]) == ("mapo", "web")
+    assert (por_url["https://mimbre.ejemplo.dev/entrega"]["proyecto"], por_url["https://mimbre.ejemplo.dev/entrega"]["servicio"]) == ("bakery", "")
+    assert por_url["https://raro.ejemplo.dev"]["patron"] == "^/a.*" and por_url["https://raro.ejemplo.dev"]["estado"] is None
+    for malo in ('tuneles = ["http://10.0.0.2:20241"]', '[puertos]\nweb = "mapo"', '[puertos]\n80 = "a b"'):
+        archivo.write_text(malo, "utf-8")
+        with pytest.raises(SystemExit):
+            agente.cargar(archivo)
+    # Sin tailscale ni túnel: lo dice en vez de fallar
+    monkeypatch.setattr(agente, "_correr", lambda *a, **k: (_ for _ in ()).throw(agente.AgenteError("no hay tailscale", 502)))
+    res = agente.enlaces(agente.Config("pc", tuneles=("http://127.0.0.1:9",)))
+    assert res["enlaces"] == [] and len(res["errores"]) == 2

@@ -35,6 +35,10 @@ Configuración (TOML, fuera del repo: trae nombres del tailnet), en `~/.bakers/a
     cola = ["bakery.bakers"]
     [despliegues]                     # cd.sh de cada proyecto, sin la acción: el agente agrega `--aprobar` o `--modo`
     senku = ["wsl", "-d", "Debian", "-e", "/home/<usuario>/.local/lib/bakery-cd/cd.sh", "senku"]
+    tuneles = ["http://127.0.0.1:20241"]  # `--metrics` de cada cloudflared: de su /config salen los hostnames públicos
+    [puertos]                         # de quién es cada puerto local que publica `tailscale serve` o un túnel
+    8007 = "ryoko"
+    8091 = "bakery.open-webui"
 """
 import argparse
 import fnmatch
@@ -48,8 +52,10 @@ import sys
 import threading
 import time
 import tomllib
+import urllib.error
 import urllib.request
 from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -95,6 +101,8 @@ class Config:
     latidos: Path = LATIDOS
     despliegues: dict[str, tuple[str, ...]] = field(default_factory=dict)
     usa: tuple[tuple[str, tuple[str, ...]], ...] = ()  # (patrón, dependencias), en el orden del archivo
+    tuneles: tuple[str, ...] = ()  # métricas de cada cloudflared de esta máquina, p. ej. http://127.0.0.1:20241
+    puertos: dict[int, tuple[str, str]] = field(default_factory=dict)  # puerto local -> (proyecto, servicio)
 
 
 def _comandos(datos: dict, seccion: str, ruta: Path) -> dict[str, tuple[str, ...]]:
@@ -145,9 +153,18 @@ def cargar(ruta: Path | None = None) -> Config:
         if not isinstance(ids, list) or len(ids) > MAX_USA or not all(isinstance(x, str) and ID.fullmatch(x) for x in ids):
             raise SystemExit(f"[usa] de {patron!r} en {ruta}: lista de hasta {MAX_USA} como proyecto.proceso")
         usa.append((patron, tuple(ids)))
+    tuneles = lista("tuneles")
+    if not all(re.fullmatch(r"http://(127\.0\.0\.1|localhost):\d{1,5}", t, re.ASCII) for t in tuneles):
+        raise SystemExit(f"`tuneles` en {ruta}: las métricas de cada cloudflared, solo de loopback, p. ej. \"http://127.0.0.1:20241\"")
+    puertos = {}
+    for p, v in datos.get("puertos", {}).items():
+        if not (p.isdigit() and isinstance(v, str) and NOMBRE.fullmatch(v)):
+            raise SystemExit(f"[puertos] {p!r} en {ruta}: `8007 = \"proyecto\"` o `\"proyecto.servicio\"`")
+        puertos[int(p)] = tuple(v.split(".", 1)) if "." in v else (v, "")
     nombre = datos.get("nombre") or socket.gethostname().lower()
     return Config(nombre, lista("usuarios"), lista("origenes"), servicios, acciones, ordenes, agentes, tuple(proyectos),
-                  Path(ntfy).expanduser() if ntfy else None, despliegues=_comandos(datos, "despliegues", ruta), usa=tuple(usa))
+                  Path(ntfy).expanduser() if ntfy else None, despliegues=_comandos(datos, "despliegues", ruta), usa=tuple(usa),
+                  tuneles=tuneles, puertos=puertos)
 
 
 def _correr(argv: list[str], timeout: int = 30) -> str:
@@ -785,6 +802,79 @@ def vigilar(cfg: Config) -> None:
     threading.Thread(target=vuelta, daemon=True, name="vigilar").start()
 
 
+# --- Enlaces ---------------------------------------------------------------------------------------------------
+# Lo que esta máquina publica, leído en vivo: `tailscale serve` (tailnet, o internet con Funnel) y el /config de las
+# métricas de cada cloudflared (hostnames públicos del túnel, configurados en el panel de Cloudflare). Nada a mano
+# salvo de quién es cada puerto (`[puertos]`). Si responde se prueba contra el destino local, no por fuera: dice si
+# el servicio está vivo, no si la red o Access dejan pasar.
+
+ESPERA_ENLACE = 3  # s por destino; se prueban todos a la vez
+
+
+def _servidos() -> list[dict]:
+    serve = json.loads(_correr(["tailscale", "serve", "status", "--json"], 15) or "{}")
+    funnel = serve.get("AllowFunnel") or {}
+    res = []
+    for hostpuerto, web in (serve.get("Web") or {}).items():
+        host, _, puerto = hostpuerto.rpartition(":")
+        base = f"https://{host}" + ("" if puerto == "443" else f":{puerto}")
+        for ruta, h in (web.get("Handlers") or {}).items():
+            destino = h.get("Proxy") or h.get("Path") or h.get("Text") or ""
+            res.append({"url": base + ruta.rstrip("/"), "alcance": "público" if funnel.get(hostpuerto) else "tailnet",
+                        "via": "funnel" if funnel.get(hostpuerto) else "tailscale serve", "destino": destino})
+    return res
+
+
+def _ruta_tunel(regex: str | None) -> str:
+    """El `path` del túnel es una expresión regular; `^/entrega$` se muestra como `/entrega`, una con comodines no."""
+    r = (regex or "").removeprefix("^").removesuffix("$")
+    return r if re.fullmatch(r"/[\w./-]*", r, re.ASCII) else ""
+
+
+def _del_tunel(metricas: str) -> list[dict]:
+    with urllib.request.urlopen(f"{metricas}/config", timeout=5) as r:
+        reglas = json.load(r)["config"]["ingress"]
+    return [{"url": f"https://{x['hostname']}{_ruta_tunel(x.get('path'))}", "alcance": "público", "via": "cloudflare",
+             "destino": x.get("service") or "", **({"patron": x["path"]} if x.get("path") and not _ruta_tunel(x["path"]) else {})}
+            for x in reglas if x.get("hostname")]
+
+
+def _responde(destino: str) -> dict:
+    """Una petición al destino local, sin seguir redirecciones: cualquier respuesta HTTP es que está vivo."""
+    if not destino.startswith("http://"):
+        return {"estado": None}
+    try:
+        with urllib.request.build_opener(_NoSeguir).open(urllib.request.Request(destino, method="HEAD"), timeout=ESPERA_ENLACE) as r:
+            codigo = r.status
+    except urllib.error.HTTPError as e:  # 3xx sin seguir, 401 de un login, 405 de quien no acepta HEAD: vivo
+        codigo = e.code
+    except (OSError, ValueError) as e:
+        return {"estado": "no responde", "detalle": str(getattr(e, "reason", e))[:200]}
+    return {"estado": "falla" if codigo >= 500 else "responde", "codigo": codigo}
+
+
+def enlaces(cfg: Config) -> dict:
+    lista, errores = [], []
+    try:
+        lista += _servidos()
+    except (AgenteError, ValueError) as e:
+        errores.append(f"tailscale serve: {e}")
+    for t in cfg.tuneles:
+        try:
+            lista += _del_tunel(t)
+        except (OSError, ValueError, KeyError, TypeError) as e:
+            errores.append(f"túnel ({t}): no respondió su /config: {e}")
+    for x in lista:
+        puerto = urlsplit(x["destino"]).port if x["destino"].startswith("http") else None
+        x["proyecto"], x["servicio"] = cfg.puertos.get(puerto, (None, "")) if puerto else (None, "")
+        x["puerto"] = puerto
+    with ThreadPoolExecutor(max_workers=8) as hilos:
+        for x, r in zip(lista, hilos.map(lambda x: _responde(x["destino"]), lista)):
+            x.update(r)
+    return {"nombre": cfg.nombre, "enlaces": lista, "errores": errores,
+            "hora": datetime.now().astimezone().isoformat(timespec="seconds")}
+
+
 def maquina(cfg: Config) -> dict:
     return {"nombre": cfg.nombre, "sistema": "windows" if WINDOWS else "linux", "recursos": recursos(),
             "historial": historial(), "servicios": servicios(cfg), "ordenes": sorted(cfg.ordenes),
@@ -799,6 +889,8 @@ def atender(cfg: Config, metodo: str, ruta: str, consulta: dict, cuerpo: dict | 
         if metodo == "GET" and ruta == "/api/log":
             nombre = (consulta.get("servicio") or [""])[0]
             return 200, {"servicio": nombre, "renglones": log(cfg, nombre)}
+        if metodo == "GET" and ruta == "/api/enlaces":
+            return 200, enlaces(cfg)
         if metodo == "GET" and ruta == "/api/corridas":
             return 200, corridas(cfg, (consulta.get("servicio") or [""])[0])
         if metodo == "POST" and ruta == "/api/accion":
@@ -812,7 +904,7 @@ def atender(cfg: Config, metodo: str, ruta: str, consulta: dict, cuerpo: dict | 
     return 404, {"error": "no existe"}
 
 
-RUTAS = ("/api/maquina", "/api/log", "/api/corridas", "/api/accion", "/api/orden", "/api/despliegue")
+RUTAS = ("/api/maquina", "/api/enlaces", "/api/log", "/api/corridas", "/api/accion", "/api/orden", "/api/despliegue")
 
 
 # --- En vivo (Server-Sent Events) -----------------------------------------------------------------------------

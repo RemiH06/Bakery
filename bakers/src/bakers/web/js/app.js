@@ -4,6 +4,7 @@ import * as inspo from "./inspo.js";
 import * as cola from "./cola.js";
 import * as maquinas from "./maquinas.js";
 import * as wicker from "./wicker.js";
+import * as enlaces from "./enlaces.js";
 import { aplicar, crearDialogo } from "./colores.js";
 
 aplicar();  // los colores de los grupos que se eligieron en este navegador
@@ -15,6 +16,7 @@ const hojas = {
   cola: { titulo: "Cola", raiz: document.getElementById("v-cola") },
   maquinas: { titulo: "Máquinas", raiz: document.getElementById("v-maquinas") },
   wicker: { titulo: "Wicker", raiz: document.getElementById("v-wicker") },
+  enlaces: { titulo: "Enlaces", raiz: document.getElementById("v-enlaces") },
 };
 let ultimoEstado = null;
 
@@ -61,6 +63,7 @@ hojas.inspo.vista = inspo.crear(hojas.inspo.raiz, navegar);
 hojas.cola.vista = cola.crear(hojas.cola.raiz, refrescar);
 hojas.maquinas.vista = maquinas.crear(hojas.maquinas.raiz, navegar);
 hojas.wicker.vista = wicker.crear(hojas.wicker.raiz);
+hojas.enlaces.vista = enlaces.crear(hojas.enlaces.raiz, navegar);
 for (const id of Object.keys(hojas)) {
   document.getElementById(`ir-${id}`).addEventListener("click", (ev) => {
     if (ev.metaKey || ev.ctrlKey) return;
