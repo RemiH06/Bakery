@@ -238,11 +238,15 @@ label, .etiqueta { display: block; font-size: 13px; color: var(--tenue); margin-
 .renglon .que b { white-space: nowrap; }
 .renglon .desc { color: var(--tenue); font-size: 13.5px; min-width: 0; }  /* parte en renglones: cortada con … no se entendía */
 .renglon .como { grid-column: 2; color: var(--tenue); font-size: 12.5px; }  /* --ceniza no pasa AA sobre --hoja (4.31) */
+.renglon .aviso { grid-column: 2 / -1; margin: 2px 0 0; font-size: 13.5px; }
+.renglon .aviso:empty { display: none; }
+.boton.armado, .boton.armado:hover { background: var(--acento2); border-color: var(--acento2); color: var(--bg); font-weight: 600; }  /* espera su segundo clic */
 .renglon .botones { grid-column: 3; grid-row: 1 / span 2; display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; max-width: 15rem; }  /* 4 botones en 2x2, no aplastan el texto */
 .sueltos { margin-top: 2px; }
 .sueltos summary { color: var(--tenue); font-size: 13.5px; }
 @media (max-width: 640px) {
   .items li.renglon { grid-template-columns: auto minmax(0, 1fr); }
+  .renglon .aviso { grid-column: 1 / -1; }
   .renglon .botones { grid-column: 1 / -1; grid-row: auto; justify-content: flex-start; margin-top: 4px; max-width: none; }
 }
 .cola pre { margin: 6px 0 0; padding: 10px; background: var(--bg2); border-radius: var(--radio); overflow-x: auto;

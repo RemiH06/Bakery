@@ -23,6 +23,7 @@ const CLASE = { activo: "e-analizado", bien: "e-analizado", arrancando: "e-pendi
 const MAL = new Set(["falló", "atrasado", "no existe"]);
 const ATENCION = new Set([...MAL, "esperando"]);  // en la vista de todas, abre su proyecto
 const TOPE_VIVO = 2000;  // renglones del log en vivo que se quedan en pantalla
+const ARMADO_MS = 8000;  // lo que «Confirmar» espera el segundo clic
 const BASE = "bakery";  // lo que no tiene proyecto propio; va primero
 
 // [[proyecto, servicios]], Bakery primero y luego por nombre
@@ -51,13 +52,13 @@ function dura(s) {
 }
 const tardo = (s) => s.duracion_s == null ? null : `tardó ${dura(s.duracion_s)}`;
 // El renglón de un servicio o proceso: estado, nombre con qué hace, y abajo cómo le fue; los botones, a la derecha
-function renglon(s, botones = null) {
+function renglon(s, botones = null, aviso = null) {
   const desc = descripcion(s);
   const abajo = [s.detalle, tardo(s), cuando(s)?.textContent, s.siguiente ? `siguiente: ${hora(s.siguiente)}` : null].filter(Boolean).join(" · ");
   return el("li", { class: "renglon" }, insignia(s),
     el("div", { class: "que" }, el("b", {}, s.nombre), desc ? el("span", { class: "desc", title: desc }, desc) : null),
     abajo ? el("div", { class: "como" }, abajo) : null,
-    botones ? el("div", { class: "botones" }, botones) : null);
+    botones ? el("div", { class: "botones" }, botones) : null, aviso);
 }
 // Lo que importa arriba; los trabajos de una vez que ya terminaron, plegados al final
 function lista_(ss, fila) {
@@ -220,19 +221,65 @@ export function crear(raiz, navegar) {
   }
 
   // --- Servicios, log y órdenes ---
+  // Una acción con pregunta pide un segundo clic en el mismo botón, con la pregunta al lado. Era confirm(), y un
+  // navegador que bloquea los diálogos lo regresa falso sin mostrar nada: «Desplegar ya» parecía muerto.
+  // La lista se repinta cada pocos segundos, así que lo armado y los avisos viven aquí, no en el botón.
+  let armado = null;          // { clave, aviso, hasta }: la acción que espera su segundo clic
+  const avisos = new Map();   // aviso de un renglón -> [clase, texto]
+  const claveDe = (m, ruta, cuerpo) => `${m.nombre} ${ruta} ${JSON.stringify(cuerpo)}`;
+  const armadaYa = (clave) => armado?.clave === clave && Date.now() < armado.hasta;
+  const conClave = (attr, clave) => document.querySelectorAll(`[${attr}="${CSS.escape(clave)}"]`);
+  function armar(b, si) {
+    b.dataset.texto ??= b.textContent;
+    b.textContent = si ? "Confirmar" : b.dataset.texto;
+    b.classList.toggle("armado", si);
+  }
+  // `aviso` es un elemento (tarjeta, grafo) o el nombre del aviso de un renglón (`avisoDe`)
+  function decir(aviso, clase, texto) {
+    if (typeof aviso !== "string") return Object.assign(aviso, { className: clase, textContent: texto });
+    texto ? avisos.set(aviso, [clase, texto]) : avisos.delete(aviso);
+    for (const n of conClave("data-aviso", aviso)) Object.assign(n, { className: `aviso ${clase}`, textContent: texto });
+  }
+  function avisoDe(nombre) {
+    const [clase, texto] = avisos.get(nombre) || ["tenue", ""];
+    return el("p", { class: `aviso ${clase}`, role: "status", "data-aviso": nombre }, texto);
+  }
+  // Un botón de acción recién pintado: si su acción está armada, sale armado
+  function accion(b, m, ruta, cuerpo) {
+    b.dataset.clave = claveDe(m, ruta, cuerpo);
+    if (armadaYa(b.dataset.clave)) armar(b, true);
+    return b;
+  }
+  function desarmar() {
+    if (!armado) return;
+    for (const b of conClave("data-clave", armado.clave)) armar(b, false);
+    decir(armado.aviso, "tenue", "");
+    armado = null;
+  }
+
   async function actuar(m, ruta, cuerpo, pregunta, boton, aviso = avisoAccion) {
-    if (pregunta && !confirm(pregunta)) return false;
+    const clave = boton.dataset.clave ||= claveDe(m, ruta, cuerpo);
+    if (pregunta && !armadaYa(clave)) {
+      desarmar();
+      const yo = armado = { clave, aviso, hasta: Date.now() + ARMADO_MS };
+      armar(boton, true);
+      decir(aviso, "tenue", `${pregunta} Pícale otra vez a «Confirmar».`);
+      setTimeout(() => { if (armado === yo) desarmar(); }, ARMADO_MS);
+      return false;
+    }
+    if (armado?.clave === clave) {
+      for (const b of conClave("data-clave", clave)) armar(b, false);
+      armado = null;
+    }
     boton.disabled = true;
-    aviso.className = "tenue";
-    aviso.textContent = "Trabajando…";
+    decir(aviso, "tenue", "Trabajando…");
     try {
       await pedir(m, ruta, cuerpo);
-      aviso.textContent = `Listo (${hora(new Date().toISOString())}).`;
+      decir(aviso, "tenue", `Listo (${hora(new Date().toISOString())}).`);
       enTodas() ? consultarTodas() : consultar();
       return true;
     } catch (e) {
-      aviso.className = "error";
-      aviso.textContent = `No se pudo: ${e.message}`;
+      decir(aviso, "error", `No se pudo: ${e.message}`);
       return false;
     } finally { boton.disabled = false; }
   }
@@ -308,44 +355,46 @@ export function crear(raiz, navegar) {
     });
   }
 
-  function controlesDespliegue(m, s) {
+  function controlesDespliegue(m, s, aviso) {
     const d = s.despliegue;
     if (!d.controlable) return [];
     const ocupado = s.estado === "desplegando";
-    const ya = el("button", { type: "button", class: `boton${d.pendiente ? " primario" : ""}`, disabled: ocupado,
-      "aria-label": `Desplegar ya ${s.proyecto}` }, "Desplegar ya");
+    const cuerpoYa = { proyecto: s.proyecto, accion: "desplegar" };
+    const ya = accion(el("button", { type: "button", class: `boton${d.pendiente ? " primario" : ""}`, disabled: ocupado,
+      "aria-label": `Desplegar ya ${s.proyecto}` }, "Desplegar ya"), m, "/api/despliegue", cuerpoYa);
     ya.addEventListener("click", async () => {
-      if (await actuar(m, "/api/despliegue", { proyecto: s.proyecto, accion: "desplegar" },
-        `¿Desplegar ${d.pendiente ? d.pendiente.slice(0, 7) : "lo último de verde"} de ${s.proyecto} en ${m.nombre}?`, ya)) verVivo(m, s);
+      if (await actuar(m, "/api/despliegue", cuerpoYa,
+        `¿Desplegar ${d.pendiente ? d.pendiente.slice(0, 7) : "lo último de verde"} de ${s.proyecto} en ${m.nombre}?`, ya, aviso)) verVivo(m, s);
     });
     const auto = d.modo === "auto";
-    const modo = el("button", { type: "button", class: "boton", "aria-pressed": String(auto), disabled: ocupado,
-      title: "Automático: cada commit verde se despliega solo, salvo los que tocan rutas con freno" }, "Automático");
-    modo.addEventListener("click", () => actuar(m, "/api/despliegue", { proyecto: s.proyecto, accion: auto ? "manual" : "auto" },
-      auto ? null : `¿Desplegar solo cada commit verde de ${s.proyecto}?${d.pendiente ? " El que espera se despliega ahora." : ""}`, modo));
+    const cuerpoModo = { proyecto: s.proyecto, accion: auto ? "manual" : "auto" };
+    const modo = accion(el("button", { type: "button", class: "boton", "aria-pressed": String(auto), disabled: ocupado,
+      title: "Automático: cada commit verde se despliega solo, salvo los que tocan rutas con freno" }, "Automático"), m, "/api/despliegue", cuerpoModo);
+    modo.addEventListener("click", () => actuar(m, "/api/despliegue", cuerpoModo,
+      auto ? null : `¿Desplegar solo cada commit verde de ${s.proyecto}?${d.pendiente ? " El que espera se despliega ahora." : ""}`, modo, aviso));
     return [ya, modo];
   }
 
   function pintarServicios(m, d) {
-    const fila = (s) => renglon(s, [
+    const fila = (s) => { const aviso = `${m.nombre}/${s.nombre}`; return renglon(s, [
       ...(s.controlable ? Object.keys(VERBO).filter(v => (v === "iniciar") !== (s.estado === "activo")).map(v => {
-        const texto = verbo(v, s);
-        const b = el("button", { type: "button", class: "boton", "aria-label": `${texto} ${s.nombre}` }, texto);
-        b.addEventListener("click", () => actuar(m, "/api/accion", { servicio: s.nombre, accion: v },
-          v === "iniciar" ? null : `¿${texto} ${s.nombre} en ${m.nombre}?`, b));
+        const texto = verbo(v, s), cuerpo = { servicio: s.nombre, accion: v };
+        const b = accion(el("button", { type: "button", class: "boton", "aria-label": `${texto} ${s.nombre}` }, texto), m, "/api/accion", cuerpo);
+        b.addEventListener("click", () => actuar(m, "/api/accion", cuerpo,
+          v === "iniciar" ? null : `¿${texto} ${s.nombre} en ${m.nombre}?`, b, aviso));
         return b;
       }) : []),
-      s.despliegue ? controlesDespliegue(m, s) : [],
+      s.despliegue ? controlesDespliegue(m, s, aviso) : [],
       s.proceso ? el("button", { type: "button", class: "boton", "data-ver": `corridas:${s.nombre}`,
         "aria-pressed": String(logDe === `corridas:${s.nombre}`), "aria-label": `Corridas de ${s.nombre}`,
         onclick: () => verCorridas(m, s.nombre) }, "Corridas") : null,
       el("button", { type: "button", class: "boton", "data-ver": `log:${s.nombre}`,
         "aria-pressed": String(logDe === `log:${s.nombre}`), "aria-label": `Log de ${s.nombre}`,
-        onclick: () => s.despliegue ? verVivo(m, s) : verLog(m, s.nombre) }, s.despliegue ? "En vivo" : "Log")]);
+        onclick: () => s.despliegue ? verVivo(m, s) : verLog(m, s.nombre) }, s.despliegue ? "En vivo" : "Log")], avisoDe(aviso)); };
     const grupos = porProyecto(d.servicios).map(([p, ss]) => el("section", { class: "proyecto", "aria-label": `Proyecto ${p}` },
       el("h4", {}, p, el("span", { class: "tenue" }, ` · ${resumenDe(ss)}`)), lista_(ss, fila)));
     const ordenes = d.ordenes.length ? el("div", { class: "fila" }, el("span", { class: "tenue" }, "Órdenes:"), d.ordenes.map(o => {
-      const b = el("button", { type: "button", class: "boton" }, o);
+      const b = accion(el("button", { type: "button", class: "boton" }, o), m, "/api/orden", { orden: o });
       b.addEventListener("click", () => actuar(m, "/api/orden", { orden: o }, `¿Correr «${o}» en ${m.nombre}?`, b));
       return b;
     })) : null;
