@@ -24,6 +24,8 @@ const MAL = new Set(["falló", "atrasado", "no existe"]);
 const ATENCION = new Set([...MAL, "esperando"]);  // en la vista de todas, abre su proyecto
 const TOPE_VIVO = 2000;  // renglones del log en vivo que se quedan en pantalla
 const ARMADO_MS = 8000;  // lo que «Confirmar» espera el segundo clic
+const LANZADO_MS = 30000;  // lo que se cree que un despliegue va en camino antes de que la máquina lo reporte
+const DESPLEGANDO = "Desplegando…";
 const BASE = "bakery";  // lo que no tiene proyecto propio; va primero
 
 // [[proyecto, servicios]], Bakery primero y luego por nombre
@@ -230,9 +232,29 @@ export function crear(raiz, navegar) {
   const armadaYa = (clave) => armado?.clave === clave && Date.now() < armado.hasta;
   const conClave = (attr, clave) => document.querySelectorAll(`[${attr}="${CSS.escape(clave)}"]`);
   function armar(b, si) {
+    if (b.getAttribute("aria-busy")) return;  // ya dice «Desplegando…»
     b.dataset.texto ??= b.textContent;
     b.textContent = si ? "Confirmar" : b.dataset.texto;
     b.classList.toggle("armado", si);
+  }
+  // «Desplegar ya» se queda en «Desplegando…» desde el clic hasta que la máquina reporta que terminó. Entre el clic y su
+  // primer reporte (en una Pi, hasta que cd.sh publica su etapa) solo lo sabe esta página: por eso se anota aquí.
+  const enCamino = new Map();  // clave -> { hasta, cambio, visto }
+  function desplegando(clave, s) {
+    const c = enCamino.get(clave);
+    if (s.estado === "desplegando") { if (c) c.visto = true; return true; }
+    if (!c) return false;
+    // Ya se vio correr, su estado cambió (uno muy corto) o nunca se reportó
+    if (c.visto || s.despliegue.cambio !== c.cambio || Date.now() > c.hasta) return !enCamino.delete(clave);
+    return true;
+  }
+  function ocupar(b, si) {
+    b.dataset.texto ??= b.textContent;
+    const [de, a] = si ? [b.dataset.texto, DESPLEGANDO] : [DESPLEGANDO, b.dataset.texto];
+    b.textContent = a;
+    b.setAttribute("aria-label", b.getAttribute("aria-label").replace(de, a));
+    b.disabled = si;
+    si ? b.setAttribute("aria-busy", "true") : b.removeAttribute("aria-busy");
   }
   // `aviso` es un elemento (tarjeta, grafo) o el nombre del aviso de un renglón (`avisoDe`)
   function decir(aviso, clase, texto) {
@@ -281,7 +303,7 @@ export function crear(raiz, navegar) {
     } catch (e) {
       decir(aviso, "error", `No se pudo: ${e.message}`);
       return false;
-    } finally { boton.disabled = false; }
+    } finally { if (!enCamino.has(clave)) boton.disabled = false; }
   }
 
   function alLado(clave, texto, otraVez) {
@@ -358,13 +380,25 @@ export function crear(raiz, navegar) {
   function controlesDespliegue(m, s, aviso) {
     const d = s.despliegue;
     if (!d.controlable) return [];
-    const ocupado = s.estado === "desplegando";
     const cuerpoYa = { proyecto: s.proyecto, accion: "desplegar" };
-    const ya = accion(el("button", { type: "button", class: `boton${d.pendiente ? " primario" : ""}`, disabled: ocupado,
+    const clave = claveDe(m, "/api/despliegue", cuerpoYa), ocupado = desplegando(clave, s);
+    const ya = accion(el("button", { type: "button", class: `boton${d.pendiente ? " primario" : ""}`,
       "aria-label": `Desplegar ya ${s.proyecto}` }, "Desplegar ya"), m, "/api/despliegue", cuerpoYa);
+    if (ocupado) ocupar(ya, true);
     ya.addEventListener("click", async () => {
-      if (await actuar(m, "/api/despliegue", cuerpoYa,
-        `¿Desplegar ${d.pendiente ? d.pendiente.slice(0, 7) : "lo último de verde"} de ${s.proyecto} en ${m.nombre}?`, ya, aviso)) verVivo(m, s);
+      const confirmado = armadaYa(clave);
+      if (confirmado) enCamino.set(clave, { hasta: Date.now() + LANZADO_MS, cambio: d.cambio, visto: false });
+      const orden = actuar(m, "/api/despliegue", cuerpoYa,
+        `¿Desplegar ${d.pendiente ? d.pendiente.slice(0, 7) : "lo último de verde"} de ${s.proyecto} en ${m.nombre}?`, ya, aviso);
+      if (!confirmado) return;
+      for (const b of conClave("data-clave", clave)) ocupar(b, true);
+      if (await orden) {
+        decir(aviso, "tenue", `Despliegue lanzado (${hora(new Date().toISOString())}).`);
+        verVivo(m, s);
+      } else {
+        enCamino.delete(clave);
+        for (const b of conClave("data-clave", clave)) ocupar(b, false);
+      }
     });
     const auto = d.modo === "auto";
     const cuerpoModo = { proyecto: s.proyecto, accion: auto ? "manual" : "auto" };
