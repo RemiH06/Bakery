@@ -37,7 +37,7 @@ MARCHAS = [
     {"perfil": "ninguna", "modelo": None, "vram": 0, "ram": 0},
 ]
 # Modelos fuera de las marchas (se piden por nombre): su VRAM también es nuestra, no de un juego
-FUERA = {"abliterado": 6900, "abliterado-32k": 3600, "bonsai-abliterado": 8900, "whisper": 1500, "vision": 4700,
+FUERA = {"abliterado": 6900, "abliterado-32k": 3600, "whisper": 1500, "vision": 4700,
          "vision-abliterado": 4700, "qwen-gpu": 11200}
 # Marcha más baja en la que cada modelo cabe: por debajo de ella se descarga igual que el de la marcha.
 # Los de las marchas, la suya; `abliterado-32k` (lo que atiende `polymath`) cabe donde `qwen`.

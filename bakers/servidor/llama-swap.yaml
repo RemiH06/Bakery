@@ -95,17 +95,6 @@ models:
       -m models/Huihui-Qwen3.6-35B-A3B-abliterated-Q4_K.gguf -ngl 99 -ncmoe 99 -b 2048 -ub 2048
     ttl: 600
 
-  # Bonsai abliterado (huihui-ai, capas 22 a 52; el autor lo marca "test/validation"). Pide el fork de
-  # PrismML. Entero en VRAM: 64k con la caché KV en q8_0 ocupa ~8.9 GB (en f16 llega a 10.8 y no deja
-  # margen). Lee a ~480 tok/s y genera a 26 con el contexto lleno (medido en 1.0l).
-  "bonsai-abliterado":
-    name: "Huihui Ternary Bonsai 27B abliterated PQ2_0, 64k"
-    cmd: |
-      ${prism} ${comunes}
-      -m models/Huihui-Qwen3.8-27B-abliterated-Ternary-Bonsai-PQ2_0.gguf -ngl 99
-      -c 65536 -ctk q8_0 -ctv q8_0
-    ttl: 600
-
   # `abliterado` con su propio proyector de visión, para reels que `vision` se niega a describir.
   # --no-op-offload como en `vision`: 8 fotogramas se leen en ~37 s en vez de ~68 (1.0n).
   "vision-abliterado":
