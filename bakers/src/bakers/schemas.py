@@ -30,6 +30,18 @@ class RespuestaLegal(RespuestaCitada):
     respuesta: str = Field(max_length=1000, description="Short answer based only on the citas; empty if no_encontrado")
 
 
+class Dictamen(BaseModel):
+    """Si la respuesta de una pregunta de ley sale de sus citas (61.Tabularium, 2026-12-13). Las citas ya son literales; aquí
+    se revisa la conclusión. El orden obliga a decir qué afirma la respuesta y a buscar
+    la frase de la ley antes de decidir: sin largo mínimo, `ley` salía «silencio» y el veredicto, a ciegas."""
+    afirma: str = Field(min_length=15, max_length=300, description="The main conclusion of the answer, in Spanish")
+    ley: str = Field(min_length=25, max_length=400, description="The sentence of the passages closest to that conclusion, copied from them")
+    sustento: Literal["directo", "contrario", "ajeno", "silencio"] = Field(
+        description="directo: the passages state the conclusion or it follows from applying them to the facts; "
+                    "contrario: the passages point to the opposite; ajeno: the passages are about another matter, "
+                    "person or relationship; silencio: the conclusion rests on the passages not mentioning something")
+
+
 class Reformulacion(BaseModel):
     """Una pregunta de ley contada como la contaría cualquiera, vuelta consultas con el vocabulario de la ley,
     para que Tabularium (61.Tabularium, 10.5 y 10.8) busque con ellas. `pregunta` va primero: con turnos
