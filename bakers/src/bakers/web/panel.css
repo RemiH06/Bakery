@@ -233,23 +233,31 @@ label, .etiqueta { display: block; font-size: 13px; color: var(--tenue); margin-
 .items { list-style: none; margin: 0; padding: 0; }
 .items li { border-top: 1px solid var(--borde); padding: 10px 0; display: grid; gap: 3px; }
 .items li:first-child { border-top: 0; }
-/* Renglón de servicio o proceso: estado | nombre y qué hace, y abajo cómo le fue | botones */
-.items li.renglon { grid-template-columns: 6.4rem minmax(0, 1fr) auto; column-gap: 12px; row-gap: 1px; align-items: center; padding: 6px 0; }
+/* Renglón de servicio o proceso: estado | nombre y qué hace, y abajo cómo le fue | botones. Los botones no se mueven al
+   cambiar de texto: columna y celdas de ancho fijo, pegados arriba, y los avisos salen encima de `.como` */
+.renglones { container-type: inline-size; }
+.items li.renglon { grid-template-columns: 6.4rem minmax(0, 1fr) auto; grid-template-rows: auto 1fr; column-gap: 12px; row-gap: 1px; align-items: start; padding: 6px 0; }
 .renglon > .insignia { grid-row: 1 / span 2; align-self: start; justify-self: start; margin-top: 2px; }
 .renglon .que { grid-column: 2; display: flex; flex-wrap: wrap; column-gap: 8px; align-items: baseline; min-width: 0; }
 .renglon .que b { white-space: nowrap; }
 .renglon .desc { color: var(--tenue); font-size: 13.5px; min-width: 0; }  /* parte en renglones: cortada con … no se entendía */
-.renglon .como { grid-column: 2; color: var(--tenue); font-size: 12.5px; }  /* --ceniza no pasa AA sobre --hoja (4.31) */
-.renglon .aviso { grid-column: 2 / -1; margin: 2px 0 0; font-size: 13.5px; }
+.renglon .como { grid-column: 2; grid-row: 2; color: var(--tenue); font-size: 12.5px; }  /* --ceniza no pasa AA sobre --hoja (4.31) */
+.renglon .aviso { grid-column: 2; grid-row: 2; margin: 0; padding: 0; border: 0; background: none; font-size: 12.5px; }
+.renglon .aviso.error { grid-column: 2 / -1; grid-row: 3; margin-top: 2px; font-size: 13.5px; }
+.renglon:has(.aviso.tenue:not(:empty)) .como { visibility: hidden; }
 .renglon .aviso:empty { display: none; }
 .boton.armado, .boton.armado:hover { background: var(--acento2); border-color: var(--acento2); color: var(--bg); font-weight: 600; }  /* espera su segundo clic */
-.renglon .botones { grid-column: 3; grid-row: 1 / span 2; display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; max-width: 15rem; }  /* 4 botones en 2x2, no aplastan el texto */
+.renglon .botones { grid-column: 3; grid-row: 1 / span 2; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; width: 15rem; }  /* 4 botones en 2x2, no aplastan el texto */
+.renglon .botones .boton { padding: 6px; white-space: nowrap; }  /* «Desplegando…» cabe en su celda */
 .sueltos { margin-top: 2px; }
 .sueltos summary { color: var(--tenue); font-size: 13.5px; }
-@media (max-width: 640px) {
-  .items li.renglon { grid-template-columns: auto minmax(0, 1fr); }
-  .renglon .aviso { grid-column: 1 / -1; }
-  .renglon .botones { grid-column: 1 / -1; grid-row: auto; justify-content: flex-start; margin-top: 4px; max-width: none; }
+@container (max-width: 32rem) {  /* por el ancho de la tarjeta, no de la ventana: a 1000 px hay dos tarjetas angostas */
+  .items li.renglon { grid-template-columns: 6.4rem minmax(0, 1fr); grid-template-rows: none; }
+  .renglon > .insignia { grid-row: 1; }
+  .renglon .botones { grid-column: 1 / -1; grid-row: 2; width: auto; max-width: 20rem; margin: 4px 0; }
+  .renglon .como, .renglon .aviso { grid-column: 1 / -1; grid-row: 3; }
+  .renglon .aviso.error { grid-column: 1 / -1; grid-row: 4; }
+  .renglon:has(.boton:nth-child(4)) .como { min-height: 2lh; }  /* un despliegue (4 botones) no encoge al cambiar de etapa */
 }
 .cola pre { margin: 6px 0 0; padding: 10px; background: var(--bg2); border-radius: var(--radio); overflow-x: auto;
   font: 12.5px/1.4 var(--mono); max-height: 360px; }

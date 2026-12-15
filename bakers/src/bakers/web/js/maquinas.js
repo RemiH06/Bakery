@@ -6,7 +6,8 @@
 // (Bakery > máquina > proyecto > proceso). El proyecto lo da el latido del proceso o `[proyecto]` del agente.
 // Esa vista se ve como lista o como grafo (`v=grafo` en la URL, ver grafo.js).
 // En vivo: cada agente avisa por /api/eventos (Server-Sent Events) cuando cambia un latido o un despliegue, y la hoja
-// se vuelve a pedir en ese momento; las gráficas siguen a su ritmo (una muestra cada 5 s). El proceso `despliegue`
+// se vuelve a pedir en ese momento; las gráficas siguen a su ritmo (una muestra cada 5 s). Con la pestaña oculta se
+// cierra todo, y al volver a ella se pide de inmediato. El proceso `despliegue`
 // de un proyecto (cd.sh) trae «Desplegar ya», el modo automático y su log en vivo.
 import { api, el, hora, poner, svg } from "./util.js";
 import * as grafo from "./grafo.js";
@@ -24,6 +25,7 @@ const MAL = new Set(["falló", "atrasado", "no existe"]);
 const ATENCION = new Set([...MAL, "esperando"]);  // en la vista de todas, abre su proyecto
 const TOPE_VIVO = 2000;  // renglones del log en vivo que se quedan en pantalla
 const ARMADO_MS = 8000;  // lo que «Confirmar» espera el segundo clic
+const DICHO_MS = 4000;  // lo que un «Listo» tapa el detalle de su renglón
 const LANZADO_MS = 30000;  // lo que se cree que un despliegue va en camino antes de que la máquina lo reporte
 const DESPLEGANDO = "Desplegando…";
 const BASE = "bakery";  // lo que no tiene proyecto propio; va primero
@@ -65,9 +67,9 @@ function renglon(s, botones = null, aviso = null) {
 // Lo que importa arriba; los trabajos de una vez que ya terminaron, plegados al final
 function lista_(ss, fila) {
   const vivos = ss.filter(s => !s.suelto), sueltos = ss.filter(s => s.suelto);
-  return [vivos.length ? el("ul", { class: "items" }, vivos.map(fila)) : null,
+  return [vivos.length ? el("ul", { class: "items renglones" }, vivos.map(fila)) : null,
     sueltos.length ? el("details", { class: "sueltos" }, el("summary", {}, cuenta(sueltos.length, "trabajo de una vez, ya terminado", "trabajos de una vez, ya terminados")),
-      el("ul", { class: "items" }, sueltos.map(fila))) : null];
+      el("ul", { class: "items renglones" }, sueltos.map(fila))) : null];
 }
 const motivoDe = (e) => e.name === "TimeoutError" ? "no respondió en 8 s: apagada, dormida o fuera del tailnet" : e.message;
 
@@ -256,10 +258,13 @@ export function crear(raiz, navegar) {
     b.disabled = si;
     si ? b.setAttribute("aria-busy", "true") : b.removeAttribute("aria-busy");
   }
-  // `aviso` es un elemento (tarjeta, grafo) o el nombre del aviso de un renglón (`avisoDe`)
-  function decir(aviso, clase, texto) {
+  // `aviso` es un elemento (tarjeta, grafo) o el nombre del aviso de un renglón (`avisoDe`). En un renglón tapa al
+  // detalle para no moverle el alto (los errores van debajo): lo que no espera respuesta se quita solo a los `ms`.
+  function decir(aviso, clase, texto, ms = 0) {
     if (typeof aviso !== "string") return Object.assign(aviso, { className: clase, textContent: texto });
-    texto ? avisos.set(aviso, [clase, texto]) : avisos.delete(aviso);
+    const yo = [clase, texto];
+    texto ? avisos.set(aviso, yo) : avisos.delete(aviso);
+    if (ms) setTimeout(() => { if (avisos.get(aviso) === yo) decir(aviso, "tenue", ""); }, ms);
     for (const n of conClave("data-aviso", aviso)) Object.assign(n, { className: `aviso ${clase}`, textContent: texto });
   }
   function avisoDe(nombre) {
@@ -297,7 +302,7 @@ export function crear(raiz, navegar) {
     decir(aviso, "tenue", "Trabajando…");
     try {
       await pedir(m, ruta, cuerpo);
-      decir(aviso, "tenue", `Listo (${hora(new Date().toISOString())}).`);
+      decir(aviso, "tenue", `Listo (${hora(new Date().toISOString())}).`, DICHO_MS);
       enTodas() ? consultarTodas() : consultar();
       return true;
     } catch (e) {
@@ -393,7 +398,7 @@ export function crear(raiz, navegar) {
       if (!confirmado) return;
       for (const b of conClave("data-clave", clave)) ocupar(b, true);
       if (await orden) {
-        decir(aviso, "tenue", `Despliegue lanzado (${hora(new Date().toISOString())}).`);
+        decir(aviso, "tenue", `Despliegue lanzado (${hora(new Date().toISOString())}).`, DICHO_MS);
         verVivo(m, s);
       } else {
         enCamino.delete(clave);
@@ -539,17 +544,22 @@ export function crear(raiz, navegar) {
   }
 
   // Una conexión de cambios por máquina a la vista; las demás se cierran. Un agente viejo sin /api/eventos responde
-  // 404 y su EventSource queda cerrado: esa máquina sigue con la consulta periódica.
+  // 404 y su EventSource queda cerrado: esa máquina sigue con la consulta periódica, y cada vuelta lo intenta otra vez
+  // (también se cierra por un 502 mientras el panel reinicia, o por un 503 con demasiadas pestañas).
   function escuchar(ms) {
     const quiero = new Set(ms.map(m => m.url));
     for (const [u, es] of fuentes) if (!quiero.has(u)) { es.close(); fuentes.delete(u); }
     for (const m of ms) {
-      if (fuentes.has(m.url)) continue;
+      if (fuentes.has(m.url) && fuentes.get(m.url).readyState !== EventSource.CLOSED) continue;
       const es = new EventSource(`${m.url}/api/eventos`);
-      es.addEventListener("cambio", () => {  // varios archivos cambian juntos: una sola consulta
+      const pedirPronto = () => {  // varios archivos cambian juntos: una sola consulta
         clearTimeout(pronto);
         pronto = setTimeout(() => { if (!raiz.hidden && !document.hidden) enTodas() ? consultarTodas() : consultar(); }, 300);
-      });
+      };
+      es.addEventListener("cambio", pedirPronto);
+      // El agente solo avisa de lo que cambia con la conexión abierta: al reconectar, lo de en medio se pide
+      let abierta = false;
+      es.addEventListener("open", () => { if (abierta) pedirPronto(); abierta = true; });
       fuentes.set(m.url, es);
     }
   }
@@ -560,6 +570,9 @@ export function crear(raiz, navegar) {
     escuchar(enTodas() ? maquinas : [actual()]);
     await (enTodas() ? consultarTodas() : consultar());
   }
+
+  // Al volver a la pestaña no se espera al reloj: en la vista de todas eran hasta 30 s con lo de antes
+  document.addEventListener("visibilitychange", () => { if (maquinas) vuelta(); });
 
   return {
     async mostrar(params) {
