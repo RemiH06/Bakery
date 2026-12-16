@@ -418,6 +418,44 @@ def test_bloqueos_seguidos_la_detienen_hasta_reanudar(monkeypatch, reloj, tmp_pa
     assert cola.reanudar() == {"en_cola": 0} and cola.estado()["proximo"] is None
 
 
+def test_los_que_ya_fallaron_tienen_turno(monkeypatch, reloj, tmp_path):
+    """Con nuevos de sobra, 2 turnos al día van a los viejos; si fallan, ni pausa de bloqueo ni freno."""
+    monkeypatch.setattr(cola, "REVISAR", 10**6)
+    _, dormidas = reloj
+    viejos, nuevos = ["V1", "V2", "V3"], [f"N{n:02}" for n in range(30)]
+    llamadas = _descargas(monkeypatch, tmp_path, {v: ["HTTP Error 400: Bad Request"] * 9 for v in viejos})
+    cola.agregar(_enlaces(tmp_path, *(f"https://www.instagram.com/reel/{c}/" for c in viejos + nuevos)))
+    cola._cambiar(lambda e: [e["items"][v].update(intentos=2) for v in viejos])
+
+    class Basta(Exception):
+        pass
+
+    def dormir(t, antes=cola._dormir_hasta):
+        antes(t)
+        if len(llamadas) >= 20:
+            raise Basta
+
+    monkeypatch.setattr(cola, "_dormir_hasta", dormir)
+    with pytest.raises(Basta):
+        cola.bajar(tope=24)
+    assert llamadas == [*nuevos[:8], "V1", *nuevos[8:16], "V2", *nuevos[16:18]]
+    e = cola._leer()
+    assert e["items"]["V1"]["estado"] == e["items"]["V2"]["estado"] == "fallido" and not e["bloqueos_seguidos"]
+    assert max(dormidas) <= cola.ENTRE[1]
+
+
+def test_fechas_y_atraso(monkeypatch, reloj, tmp_path):
+    ahora, _ = reloj
+    _descargas(monkeypatch, tmp_path, {})
+    cola.agregar(_enlaces(tmp_path, "https://www.instagram.com/reel/AAA/"))
+    assert cola.estado()["atraso"] == {"real": None, "previsto": 0.0, "nuevos": 1}
+    ahora[0] += timedelta(days=3)
+    cola.bajar()
+    i = cola._leer()["items"]["AAA"]
+    assert i["enviado"][:10] == "2026-10-28" and i["descargado"][:10] == "2026-10-31"
+    assert cola.estado()["atraso"] == {"real": 3.0, "previsto": 0.0, "nuevos": 0}
+
+
 def test_una_descarga_buena_reinicia_el_freno(monkeypatch, reloj, tmp_path):
     monkeypatch.setattr(cola, "REVISAR", 10**6)
     _, dormidas = reloj

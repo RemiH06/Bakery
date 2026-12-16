@@ -13,6 +13,7 @@ import os
 import random
 import re
 import shutil
+import statistics
 import threading
 import time
 from collections import Counter
@@ -39,6 +40,7 @@ REVISAR = 300             # segundos a lo más dormido: un enlace de otro sitio 
 DESACORTAR = 8            # segundos en total para resolver los enlaces cortos de un texto
 RED = 300                 # sin red (p. ej. al despertar de la suspensión): reintenta sin contar
 STRIKES = 3               # un enlace que da "bloqueo" 3 veces es privado o borrado, no la cuenta
+REINTENTOS = 2            # turnos al día para enlaces que ya fallaron: con reels nuevos a diario, si no, nunca les toca
 LOTE = 1                  # reels por llamada a `reel.reel` en `analizar`: con uno, un juego espera a lo más un reel
 MIN_LIBRE = 30            # GB libres en el disco de ~/.bakers para que `analizar` corra
 VIGILAR = 5               # segundos entre revisiones mientras `analizar` trabaja, como el vigilante
@@ -190,7 +192,8 @@ def agregar_texto(texto: str, seccion: str | None = None) -> dict:
                 cuenta["ya_bajados"] += 1
             else:
                 e["items"][clave] = {"url": url, "etiqueta": linea[:m.start()].strip(" :-") or None,
-                                     "seccion": seccion, "estado": "pendiente", "intentos": 0}
+                                     "seccion": seccion, "estado": "pendiente", "intentos": 0,
+                                     "enviado": _ahora().isoformat(timespec="seconds")}
                 if corto:
                     e["items"][clave]["corto"] = corto  # si al reenviarlo no se resuelve, sigue siendo repetido
                     cortos.add(corto)
@@ -223,6 +226,22 @@ def _pausa(e: dict, segundos: float, motivo: str, sitio: str | None = None) -> N
     donde["motivo"] = motivo
 
 
+def _reintento(e: dict, tope: int, libres: list[str]) -> str | None:
+    """El enlace de Instagram más viejo que ya falló, si le toca uno de los REINTENTOS del día. Van repartidos entre
+    descargas buenas y nunca tras un bloqueo: si falla, es el enlace y no la cuenta, y `bajar` no lo cuenta al freno."""
+    r = e.get("reintento")
+    if not r or r["dia"] != e["dia"]:
+        r = {"dia": e["dia"], "van": 0, "desde": 0}
+    e["reintento"] = r = {**r, "clave": None}
+    if (r["van"] >= REINTENTOS or e.get("bloqueos_seguidos")
+            or e["bajados_hoy"] - r["desde"] < max(1, tope // (REINTENTOS + 1))):
+        return None
+    clave = next((k for k in libres if e["items"][k]["intentos"] and not reel.sitio(e["items"][k]["url"])), None)
+    if clave:
+        r.update(van=r["van"] + 1, desde=e["bajados_hoy"], clave=clave)
+    return clave
+
+
 def _turno(e: dict, tope: int) -> tuple[str | None, datetime | None, str | None]:
     """La clave que sigue, o (None, cuándo, motivo) si todo lo pendiente está en pausa."""
     grupos: dict[str | None, list[str]] = {}
@@ -242,6 +261,8 @@ def _turno(e: dict, tope: int) -> tuple[str | None, datetime | None, str | None]
         else:
             libres += claves
     if libres:
+        if clave := _reintento(e, tope, libres):
+            return clave, None, None
         # Primero los que no han fallado: tras una pausa, si un enlace nuevo baja bien, la cuenta ya está libre
         return min(libres, key=lambda k: e["items"][k]["intentos"]), None, None
     return None, *min(esperas, key=lambda x: x[0])
@@ -292,7 +313,10 @@ def bajar(tope: int = TOPE) -> dict:
                         _pausa(e, RED, "sin red", sitio)
                         return
                     item["error"] = texto[-300:]
-                    if tipo == "bloqueo":
+                    if tipo == "bloqueo" and clave == e["reintento"]["clave"]:  # ver `_reintento`
+                        item["intentos"] += 1
+                        _pausa(e, random.uniform(*entre), "entre descargas", sitio)
+                    elif tipo == "bloqueo":
                         item["intentos"] += 1
                         _pausa(e, random.uniform(*BLOQUEO), "bloqueo" if sitio else "Instagram", sitio)
                         if not sitio:
@@ -311,6 +335,7 @@ def bajar(tope: int = TOPE) -> dict:
 
             def listo(e: dict) -> None:
                 e["items"][clave].update(estado="bajado", video=str(video), error=None)
+                e["items"][clave].setdefault("descargado", _ahora().isoformat(timespec="seconds"))
                 e["bajados_hoy"] += not sitio
                 if not sitio:
                     e["bloqueos_seguidos"] = 0
@@ -377,6 +402,18 @@ def anotar_clase(nota: str, url: str | None, clase: str, destino: str, rehacer: 
     return quedo
 
 
+def _atraso(e: dict) -> dict:
+    """Días de espera en Instagram: `real`, la mediana de las últimas TOPE descargas (None si ninguna trae fechas, que
+    se guardan desde el 2026-12-16), y `previsto`, lo que esperaría un enlace enviado ahora."""
+    ig = [i for i in e["items"].values() if not reel.sitio(i["url"])]
+    con = sorted((i for i in ig if i.get("enviado") and i.get("descargado")), key=lambda i: i["descargado"])[-TOPE:]
+    dias = [(datetime.fromisoformat(i["descargado"]) - datetime.fromisoformat(i["enviado"])) / timedelta(days=1)
+            for i in con]
+    nuevos = sum(i["estado"] == "pendiente" and not i.get("intentos") for i in ig)
+    return {"real": round(statistics.median(dias), 1) if dias else None, "previsto": round(nuevos / TOPE, 1),
+            "nuevos": nuevos}
+
+
 def estado() -> dict:
     e = _leer()
     por = {}
@@ -384,7 +421,7 @@ def estado() -> dict:
         por[i["estado"]] = por.get(i["estado"], 0) + 1
     fallidos = {k: (i.get("error") or "")[-120:] for k, i in e["items"].items() if i["estado"] == "fallido"}
     return {"conteo": por, "bajados_hoy": e["bajados_hoy"] if e["dia"] == _ahora().date().isoformat() else 0,
-            "proximo": e["pausa_hasta"], "motivo": e["motivo"], "fallidos": fallidos}
+            "proximo": e["pausa_hasta"], "motivo": e["motivo"], "atraso": _atraso(e), "fallidos": fallidos}
 
 
 def _caida(error: str) -> bool:
@@ -590,7 +627,8 @@ def _clasificar(destino: str, ruta_clases: str | None, trabajo: dict) -> None:
                 nota = clases.archivar(b, clase, tabla, carpeta, nombre)
 
             def anotar(e: dict, k=k, clase=clase, nota=nota) -> None:
-                e["items"][k].update(estado="analizado", clase=clase, nota=str(nota) if nota else None)
+                e["items"][k].update(estado="analizado", clase=clase, nota=str(nota) if nota else None,
+                                        procesado=_ahora().isoformat(timespec="seconds"))
                 e["items"][k].pop("rehacer", None)
 
             _cambiar(anotar)

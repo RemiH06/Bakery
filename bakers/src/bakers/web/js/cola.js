@@ -87,6 +87,8 @@ export function crear(raiz, refrescar) {
       indicador("Instagram", enPausa ? "En pausa" : "Sin pausa",
         enPausa ? `${r.motivo}; sigue ${hora(r.proximo)}` : "si la tarea corre, baja de 8:00 a 23:59 con 30 a 40 min entre una y otra"),
       indicador("Bajadas hoy de Instagram", `${r.bajados_hoy} de ${d.tope}`, r.bajados_hoy >= d.tope ? "tope lleno: sigue mañana" : null, medidor),
+      indicador("Espera en Instagram", `${r.atraso.real ?? r.atraso.previsto} días`,
+        `${r.atraso.real == null ? "estimada" : "en las últimas descargas"}; lo enviado ahora baja en unos ${r.atraso.previsto} (${r.atraso.nuevos} nuevos antes)`),
       indicador("Disco", `${d.libre_gb} GB libres`, `analizar pide ${d.min_libre} GB`),
       indicador("Fallidos", String(fallidos), fallidos ? "se reintentan abajo" : "ninguno",
         fallidos ? el("button", { type: "button", class: "boton", "aria-pressed": String(filtro === "fallido"),
@@ -129,12 +131,15 @@ export function crear(raiz, refrescar) {
     items.replaceChildren(...lista.slice(0, 300).map(it => {
       const pista = [it.seccion, it.etiqueta].filter(Boolean).join(" / ");
       const intentos = [it.intentos ? `${it.intentos} bloqueos` : "", it.intentos_analisis ? `${it.intentos_analisis} análisis fallidos` : ""].filter(Boolean).join(", ");
+      const fechas = [["enviado", it.enviado], ["descargado", it.descargado], ["procesado", it.procesado]]
+        .filter(([, f]) => f).map(([t, f]) => `${t} ${hora(f)}`).join(" · ");
       const nota = it.nota ? el("a", { href: `#inspo?${new URLSearchParams({ n: it.nota })}` }, it.nota) : null;
       return el("li", {},
         el("div", { class: "fila" }, el("span", { class: `insignia e-${it.estado}` }, it.estado), enlace(it.url, it.clave),
           it.clase ? el("span", { class: "insignia" }, it.clase) : null),
         pista ? el("span", { class: "tenue" }, `Sección: ${pista}`) : null,
         nota && it.estado !== "usado" ? el("span", { class: "tenue" }, "Nota: ", nota) : it.nota ? el("span", { class: "tenue" }, `Nota: ${it.nota}`) : null,
+        fechas ? el("span", { class: "tenue" }, fechas) : null,
         intentos ? el("span", { class: "tenue" }, intentos) : null,
         it.error ? el("span", { class: "error" }, it.error) : null);
     }));

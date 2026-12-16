@@ -84,7 +84,8 @@ def datos(logs: Path | None = None) -> dict:
     except BakerError as err:
         marcha = f"sin respuesta: {str(err)[-120:]}"
     items = [{"clave": k, **{c: i.get(c) for c in ("url", "estado", "seccion", "etiqueta", "intentos",
-                                                     "intentos_analisis", "error", "clase")},
+                                                     "intentos_analisis", "error", "clase",
+                                                     "enviado", "descargado", "procesado")},
               "nota": Path(i["nota"]).name if i.get("nota") else None}
              for k, i in cola._leer()["items"].items()]
     errores = []
