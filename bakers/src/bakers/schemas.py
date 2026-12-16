@@ -36,6 +36,8 @@ class Dictamen(BaseModel):
     la frase de la ley antes de decidir: sin largo mínimo, `ley` salía «silencio» y el veredicto, a ciegas."""
     afirma: str = Field(min_length=15, max_length=300, description="The main conclusion of the answer, in Spanish")
     ley: str = Field(min_length=25, max_length=400, description="The sentence of the passages closest to that conclusion, copied from them")
+    supone: str = Field(min_length=7, max_length=250, description="Words copied from the answer that state as a fact something about "
+                        "the person that the question does not say; 'ninguno' if there is none")
     sustento: Literal["directo", "contrario", "ajeno", "silencio"] = Field(
         description="directo: the passages state the conclusion or it follows from applying them to the facts; "
                     "contrario: the passages point to the opposite; ajeno: the passages are about another matter, "
