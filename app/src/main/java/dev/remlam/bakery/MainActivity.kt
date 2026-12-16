@@ -11,8 +11,10 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import kotlin.concurrent.thread
 
-/** Lo que falta por mandar y los ajustes. */
+/** Lo que espera despliegue, lo que falta por mandar y los ajustes. */
 class MainActivity : Activity() {
+    private var pintadas: List<Fila>? = null
+
     override fun onCreate(estado: Bundle?) {
         super.onCreate(estado)
         setContentView(R.layout.principal)
@@ -28,9 +30,12 @@ class MainActivity : Activity() {
         Envio.alCambiar = ::pintar
         pintar()
         Envio.todo(this)
+        Despliegues.abrir(this, ::pintarDespliegues)
+        pintarDespliegues()
     }
 
     override fun onStop() {
+        Despliegues.cerrar()
         Envio.alCambiar = null
         super.onStop()
     }
@@ -47,8 +52,47 @@ class MainActivity : Activity() {
         resultado.setText(R.string.probando)
         thread {
             val r = Panel(d).probar()
-            runOnUiThread { resultado.text = r.aviso }
+            runOnUiThread {
+                resultado.text = r.aviso
+                Despliegues.consultar()
+            }
             if (r is Resultado.Hecho) Envio.vaciar(applicationContext)
+        }
+    }
+
+    private fun pintarDespliegues() {
+        val filas = Despliegues.filas
+        val fallas = Despliegues.fallas
+        val aviso = findViewById<TextView>(R.id.despliegues_aviso)
+        aviso.text = when {
+            fallas.isNotEmpty() -> fallas.joinToString("\n")
+            filas == null -> getString(R.string.consultando)
+            else -> getString(R.string.nada_por_desplegar)
+        }
+        aviso.setTextColor(getColor(if (fallas.isEmpty()) R.color.tenue else R.color.fallido))
+        aviso.visibility = if (fallas.isEmpty() && !filas.isNullOrEmpty()) View.GONE else View.VISIBLE
+        if (filas == pintadas) return // repintar lo mismo le quitaría el foco a los botones
+        pintadas = filas
+        val lista = findViewById<LinearLayout>(R.id.despliegues)
+        lista.removeAllViews()
+        for (f in filas.orEmpty()) {
+            val v = layoutInflater.inflate(R.layout.despliegue, lista, false)
+            v.findViewById<TextView>(R.id.proyecto).text = f.d.proyecto
+            v.findViewById<TextView>(R.id.maquina).text = getString(R.string.en_maquina, f.d.maquina)
+            val detalle = v.findViewById<TextView>(R.id.detalle)
+            detalle.text = f.texto
+            if (f.mal) detalle.setTextColor(getColor(R.color.fallido))
+            val boton = v.findViewById<Button>(R.id.desplegar)
+            boton.visibility = if (f.boton) View.VISIBLE else View.GONE
+            boton.contentDescription = getString(R.string.desplegar_que, f.d.proyecto, f.d.maquina)
+            boton.setOnClickListener {
+                AlertDialog.Builder(this)
+                    .setTitle(getString(R.string.desplegar_pregunta, f.d.proyecto, f.d.maquina))
+                    .setMessage(getString(R.string.desplegar_detalle, f.d.pendiente.take(7)))
+                    .setPositiveButton(R.string.desplegar) { _, _ -> Despliegues.desplegar(f.d) }
+                    .setNegativeButton(R.string.cancelar, null).show()
+            }
+            lista.addView(v)
         }
     }
 

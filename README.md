@@ -87,7 +87,7 @@ Requisitos: una cuenta de Tailscale, [uv](https://docs.astral.sh/uv/) en la lapt
    ```bash
    docker compose -f publicacion/compose.yml up -d
    ```
-7. App de Android (opcional), para compartir un enlace directo a la cola. Pide JDK 17 y el SDK 36.1 (`sdk.dir` en `app/local.properties`); la dirección del panel se escribe en la app, no en el código.
+7. App de Android (opcional), para compartir un enlace directo a la cola y aprobar los despliegues que esperan visto bueno. Pide JDK 17 y el SDK 36.1 (`sdk.dir` en `app/local.properties`); la dirección del panel se escribe en la app, no en el código.
    ```bash
    cd app && ./gradlew testDebugUnitTest assembleRelease
    adb install -r build/outputs/apk/release/bakery-app-release.apk

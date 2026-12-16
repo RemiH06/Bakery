@@ -4,6 +4,14 @@
     <string name="lema">Pi caliente de frutas todos los días, a todas horas</string>
     <string name="con_nota">Bakery con nota</string>
     <string name="con_nota_corto">Con nota</string>
+    <string name="por_desplegar">Por desplegar</string>
+    <string name="consultando">Consultando las máquinas…</string>
+    <string name="nada_por_desplegar">Nada espera despliegue.</string>
+    <string name="en_maquina">en %1$s</string>
+    <string name="desplegar">Desplegar</string>
+    <string name="desplegar_que">Desplegar %1$s en %2$s</string>
+    <string name="desplegar_pregunta">¿Desplegar %1$s en %2$s?</string>
+    <string name="desplegar_detalle">Sube lo último que pasó las pruebas (%1$s o más nuevo). Si algo falla, la máquina regresa sola al código de ahora, pero no deshace cambios en la base de datos.</string>
     <string name="por_mandar">Por mandar</string>
     <string name="nada">Nada pendiente: todo llegó a la cola.</string>
     <string name="mandar_todo">Mandar ahora</string>
