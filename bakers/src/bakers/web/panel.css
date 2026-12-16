@@ -14,7 +14,7 @@
   --texto: #F6DDE5; --tenue: #C79DAC; --ceniza: #9A7484;
   --acento: #F27BA6; --acento2: #F8B79A;  /* fresa glaseada y durazno: la base de Bakery */
   --brasa: #F06514; --slag: #F0A020;      /* solo la llama del horno: es fuego */
-  --corteza: #C98B4A; --reja: #E3B47C;
+  --corteza: #C98B4A; --reja: #F0CB98; --pliegue: #8F5A2B;
   /* Un pay por grupo; el panel "Colores" los cambia por navegador */
   --g-AyP: #F0566A; --g-100: #A08CF0; --g-iroFactory: #8DBF4A; --g-AduSI: #E6C93A; --g-otros: #C9A27A;
   --fallido: #FF8A6E; --bajado: #7DB8EE; --clasificar: var(--g-100); --analizado: #8DBF4A; --pendiente: var(--tenue); --usado: var(--ceniza);
@@ -49,16 +49,17 @@ mark.actual { background: var(--acento2); color: var(--bg); }
 
 /* ── Un pay visto desde arriba ── */
 .pay { width: 1.1em; height: 1.1em; flex: none; vertical-align: -0.18em; }
-.pay .corteza { fill: var(--corteza); }
+.pay .corteza { fill: var(--corteza); fill-rule: evenodd; }
 .pay .relleno { fill: var(--fruta, var(--g-otros)); }
-.pay .reja { stroke: var(--reja); stroke-width: .8; stroke-linecap: round; fill: none; opacity: .9; }
+.pay .reja { fill: var(--reja); }
+.pay .pliegue { stroke: var(--pliegue); stroke-width: 1.1; stroke-linecap: round; fill: none; }
 
 /* ── Cabecera: la marca y el horno (la marcha de Pixilate) ── */
 .cabecera { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 20px;
   max-width: 1320px; margin: 0 auto; padding: 18px var(--gutter) 10px; }
 .cabecera-der { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .marca { display: flex; align-items: center; gap: 12px; }
-.marca .pay { width: 34px; height: 34px; }
+.marca .pay { width: 44px; height: 44px; }
 .marca h1 { font-style: italic; font-size: 1.75rem; letter-spacing: .01em; }
 .lema { margin: 0; color: var(--tenue); font-size: 13px; font-family: var(--serif); font-style: italic; }
 .horno { display: inline-flex; align-items: center; gap: 8px; margin: 0; padding: 6px 12px; min-height: 36px;

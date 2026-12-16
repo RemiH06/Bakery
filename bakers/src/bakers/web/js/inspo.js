@@ -13,16 +13,24 @@ const grupo = (g) => (GRUPOS.some(x => x.id === g) ? g : "otros");
 const POR_PAGINA = 60;
 const SVG = "http://www.w3.org/2000/svg";
 
-// Un pay visto desde arriba: corteza, relleno del color del grupo y el enrejado
+// Un pay visto desde arriba: relleno del color del grupo, enrejado y corteza. Es el corte chico del logo (el mismo de
+// pay.svg): a 17 px el tejido del grande (index.html) se empasta y tapa el color, que aquí es el dato.
+const PAY = [
+  ["relleno", "M5.8,24a18.2,18.2 0 1 0 36.4,0a18.2,18.2 0 1 0 -36.4,0Z"],
+  ["reja", "M16.59,6.62L41.38,31.41L39.33,33.46L14.54,8.67ZM8.67,14.54L33.46,39.33L31.41,41.38L6.62,16.59ZM33.46,8.67L8.67,33.46L6.62,31.41L31.41,6.62ZM41.38,16.59L16.59,41.38L14.54,39.33L39.33,14.54Z"],
+  ["corteza", "M29.64,2.94A7.62,7.62 0 0 1 39.41,8.59A7.62,7.62 0 0 1 45.06,18.36A7.62,7.62 0 0 1 45.06,29.64A7.62,7.62 0 0 1 39.41,39.41A7.62,7.62 0 0 1 29.64,45.06A7.62,7.62 0 0 1 18.36,45.06A7.62,7.62 0 0 1 8.59,39.41A7.62,7.62 0 0 1 2.94,29.64A7.62,7.62 0 0 1 2.94,18.36A7.62,7.62 0 0 1 8.59,8.59A7.62,7.62 0 0 1 18.36,2.94A7.62,7.62 0 0 1 29.64,2.94ZM6.2,24a17.8,17.8 0 1 0 35.6,0a17.8,17.8 0 1 0 -35.6,0Z"],
+];
 export function pay(g, titulo) {
   const s = document.createElementNS(SVG, "svg");
-  s.setAttribute("viewBox", "0 0 16 16");
+  s.setAttribute("viewBox", "0 0 48 48");
   s.setAttribute("class", `pay g-${g}`);
   s.setAttribute("aria-hidden", "true");
-  const forma = (tag, attrs) => { const n = document.createElementNS(SVG, tag); for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v); s.append(n); };
-  forma("circle", { cx: 8, cy: 8, r: 7.2, class: "corteza" });
-  forma("circle", { cx: 8, cy: 8, r: 5.2, class: "relleno" });
-  forma("path", { d: "M6.2 3.2v9.6M9.8 3.2v9.6M3.2 6.2h9.6M3.2 9.8h9.6", class: "reja" });
+  for (const [clase, trazo] of PAY) {
+    const n = document.createElementNS(SVG, "path");
+    n.setAttribute("class", clase);
+    n.setAttribute("d", trazo);
+    s.append(n);
+  }
   if (titulo) s.setAttribute("data-titulo", titulo);
   return s;
 }
