@@ -61,10 +61,13 @@ def _nube(cfg: dict) -> tuple[httpx.Client, dict] | None:
     return c, {**cfg, "modelo": cfg["nube"], "sistema": sistema(cfg, nube=True),
                "max_salida": cfg.get("nube_max_salida", NUBE_MAX_SALIDA),
                # Anthropic rechaza `temperature` con el pensamiento encendido; los demás proveedores deben aceptar todo
-               # lo que se pide (el esquema), y ninguno guarda las peticiones para entrenar.
+               # lo que se pide (el esquema). Siempre con retención cero: ningún proveedor guarda ni entrena con la
+               # petición (Claude así solo está en Bedrock o Vertex, no con Anthropic directo). `nube_proveedor` fija uno.
                "temperatura": None if anthropic else cfg["temperatura"],
                "extra": {"usage": {"include": True},
-                         "provider": {"data_collection": "deny"} | ({} if anthropic else {"require_parameters": True})},
+                         "provider": {"zdr": True, "data_collection": "deny"}
+                         | ({} if anthropic else {"require_parameters": True})
+                         | ({"only": [cfg["nube_proveedor"]]} if cfg.get("nube_proveedor") else {})},
                "chat": url + "/v1/chat/completions"}
 
 

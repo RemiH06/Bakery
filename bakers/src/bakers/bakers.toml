@@ -5,6 +5,7 @@
 #   descripcion  lo que lee Claude en la herramienta MCP para decidir cuándo usarlo
 #   lote         solo clasificacion: líneas por llamada
 #   nube         ID de OpenRouter que atiende primero si hay BAKERS_NUBE_KEY; si falla, el modelo local (core._nube)
+#   nube_proveedor  el único proveedor de OpenRouter que puede atenderlo (siempre con retención cero)
 #   callar       con callar_nube: el párrafo que va en `{callar}` del sistema, en local y en la nube
 
 [resumidor]
@@ -87,6 +88,7 @@ If the change both widens and narrows, choose the effect that matters more to th
 [tabularium]
 modelo = "principal"
 nube = "anthropic/claude-haiku-5.5"
+nube_proveedor = "amazon-bedrock"  # el encargado que nombra el aviso de privacidad de Tabularium
 esquema = "respuesta_legal"
 temperatura = 0.0
 max_salida = 1024
@@ -187,6 +189,7 @@ the law by article ("artículo 2448 del Código Civil del Estado de Jalisco"). D
 [reformulador]
 modelo = "principal"
 nube = "anthropic/claude-haiku-5.5"
+nube_proveedor = "amazon-bedrock"  # el encargado que nombra el aviso de privacidad de Tabularium
 esquema = "reformulacion"
 temperatura = 0.0
 max_salida = 320
@@ -215,6 +218,7 @@ Question: "Ya cambié mi nombre, ¿cómo lo cambio en el SAT?". consultas: "modi
 [dictaminador]
 modelo = "principal"
 nube = "anthropic/claude-haiku-5.5"
+nube_proveedor = "amazon-bedrock"  # el encargado que nombra el aviso de privacidad de Tabularium
 esquema = "dictamen"
 temperatura = 0.0
 max_salida = 400

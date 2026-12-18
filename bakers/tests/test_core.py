@@ -271,7 +271,7 @@ def test_nube_atiende_con_su_callar_y_esquema_amplio(nube, llama, tmp_path):
     assert res["citas"] == LEGAL["citas"]  # 600 caracteres: el esquema local la rechaza
     (cuerpo,) = recibidos
     assert cuerpo["model"] == "anthropic/claude-haiku-5.5" and "temperature" not in cuerpo
-    assert cuerpo["provider"] == {"data_collection": "deny"}
+    assert cuerpo["provider"] == {"zdr": True, "data_collection": "deny", "only": ["amazon-bedrock"]}
     assert "Before setting no_encontrado" in cuerpo["messages"][0]["content"]
     assert "{callar}" not in cuerpo["messages"][0]["content"]
     assert llama[1] == []
