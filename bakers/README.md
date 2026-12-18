@@ -160,6 +160,10 @@ setx BAKERS_API_KEY "<contenido de ~\bakers\api-key.txt en Pixilate>"
 # Opcional: el chat pasa por un proxy con prioridad compatible con OpenAI; estado, descargas, embeddings
 # y audio siguen yendo a BAKERS_URL. Para volver al directo: REG delete HKCU\Environment /F /V BAKERS_CHAT_URL
 setx BAKERS_CHAT_URL "https://<nombre de Pixilate en Tailscale>:8063"
+# Opcional: los Bakers con `nube` en bakers.toml (los tres de Gayo en Tabularium) van primero a OpenRouter y, si
+# falla (sin saldo, caída, bucle, fuera de esquema), a Pixilate. Sin la llave, todo es local; `baker run --local` también.
+# El costo de cada llamada queda en el log (`costo`, en dólares) y el error de la nube en `nube_error`.
+setx BAKERS_NUBE_KEY "<llave de OpenRouter>"
 # terminal nueva para que lleguen las variables
 claude mcp add --scope user bakers -- uv run --project "<ruta a 29.Bakery\bakers>" bakers-mcp
 ```

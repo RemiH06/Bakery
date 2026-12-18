@@ -239,3 +239,78 @@ def test_embeber_por_lotes_en_orden_y_sin_textos_en_el_log(monkeypatch, tmp_path
     [linea] = log(tmp_path)
     assert linea["baker"] == "embeddings" and linea["textos"] == 21 and linea["ok"]
     assert "SECRETO" not in (tmp_path / "log.jsonl").read_text("utf-8")
+
+
+@pytest.fixture
+def nube(monkeypatch, llama):
+    """Falsa OpenRouter: responde con la función `responde(cuerpo)`; las llamadas locales siguen en `llama`."""
+    recibidos, estado = [], {"responde": None}
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        recibidos.append(json.loads(req.content))
+        return estado["responde"](recibidos[-1])
+
+    real = httpx.Client
+    monkeypatch.setattr(core.httpx, "Client", lambda **k: real(**({"transport": httpx.MockTransport(handler)} | k)))
+    monkeypatch.setenv("BAKERS_NUBE_KEY", "llave")
+    return recibidos, estado
+
+
+LEGAL = {"citas": ["x" * 600], "no_encontrado": False, "respuesta": "Sí."}
+
+
+def test_nube_atiende_con_su_callar_y_esquema_amplio(nube, llama, tmp_path):
+    recibidos, estado = nube
+    estado["responde"] = lambda c: httpx.Response(200, json={**respuesta(LEGAL), "usage": {
+        "prompt_tokens": 100, "completion_tokens": 10, "cost": 0.003}})
+    archivo = tmp_path / "a.txt"
+    archivo.write_text("fragmentos", encoding="utf-8")
+
+    res = core.bake("tabularium", "pregunta", [str(archivo)])
+
+    assert res["citas"] == LEGAL["citas"]  # 600 caracteres: el esquema local la rechaza
+    (cuerpo,) = recibidos
+    assert cuerpo["model"] == "anthropic/claude-haiku-5.5" and "temperature" not in cuerpo
+    assert cuerpo["provider"] == {"data_collection": "deny"}
+    assert "Before setting no_encontrado" in cuerpo["messages"][0]["content"]
+    assert "{callar}" not in cuerpo["messages"][0]["content"]
+    assert llama[1] == []
+    assert log(tmp_path)[0]["costo"] == 0.003
+
+
+def test_nube_caida_responde_pixilate_con_su_callar(nube, llama, tmp_path):
+    recibidos, estado = nube
+    estado["responde"] = lambda c: httpx.Response(402, json={"error": {"message": "sin saldo"}})
+    cola, locales = llama
+    cola.append({"citas": [], "no_encontrado": True, "respuesta": ""})
+    archivo = tmp_path / "a.txt"
+    archivo.write_text("fragmentos", encoding="utf-8")
+
+    assert core.bake("tabularium", "pregunta", [str(archivo)])["no_encontrado"] is True
+    assert len(recibidos) == 1
+    assert "If the fragments say nothing" in locales[0]["messages"][0]["content"]
+    assert locales[0]["temperature"] == 0.0 and "provider" not in locales[0]
+    assert "402" in log(tmp_path)[0]["nube_error"]
+
+
+def test_local_o_sin_llave_no_sale_de_casa(nube, llama, tmp_path, monkeypatch):
+    recibidos, _ = nube
+    cola, locales = llama
+    cola.extend([{"citas": [], "no_encontrado": True, "respuesta": ""}] * 2)
+    archivo = tmp_path / "a.txt"
+    archivo.write_text("contrato de quien pregunta", encoding="utf-8")
+
+    core.bake("tabularium", "pregunta", [str(archivo)], local=True)
+    monkeypatch.delenv("BAKERS_NUBE_KEY")
+    core.bake("tabularium", "pregunta", [str(archivo)])
+
+    assert recibidos == [] and len(locales) == 2
+
+
+def test_reformulacion_de_la_nube_se_queda_con_tres_consultas(nube, tmp_path):
+    _, estado = nube
+    estado["responde"] = lambda c: httpx.Response(200, json=respuesta({"pregunta": "¿Y?", "consultas": list("abcde")}))
+    archivo = tmp_path / "a.txt"
+    archivo.write_text("pregunta", encoding="utf-8")
+
+    assert core.bake("reformulador", "t", [str(archivo)])["consultas"] == ["a", "b", "c"]

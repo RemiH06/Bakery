@@ -1,7 +1,7 @@
 """Esquemas de respuesta. De cada uno sale el JSON Schema que llama-server convierte en gramática."""
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, create_model
+from pydantic import BaseModel, Field, create_model, model_validator
 
 
 class Resumen(BaseModel):
@@ -52,6 +52,27 @@ class Reformulacion(BaseModel):
     consultas: list[Annotated[str, Field(max_length=120)]] = Field(
         min_length=1, max_length=3, description="Short search queries in the formal vocabulary of Mexican statutes")
 
+
+
+# Topes de largo de los tres de arriba pensados para Bonsai, que sin ellos se queda en bucle. Un modelo de la nube (`nube` en
+# bakers.toml) copia citas y frases de ley más largas, o más consultas, y por eso callaba (Tabularium, 2026-12-17).
+class RespuestaLegalNube(RespuestaLegal):
+    citas: list[Annotated[str, Field(max_length=900)]] = Field(
+        max_length=4, description="Verbatim passages copied from the fragments; empty if no_encontrado")
+
+
+class DictamenNube(Dictamen):
+    ley: str = Field(min_length=25, max_length=1200, description="The sentence of the passages closest to that conclusion, copied from them")
+
+
+class ReformulacionNube(Reformulacion):
+    consultas: list[Annotated[str, Field(max_length=200)]] = Field(
+        min_length=1, max_length=6, description="Short search queries in the formal vocabulary of Mexican statutes")
+
+    @model_validator(mode="after")
+    def tres(self):
+        self.consultas = self.consultas[:3]
+        return self
 
 class Glosa(BaseModel):
     """Efecto de una reforma en una unidad de una norma, para las Novellae de Tabularium (61.Tabularium).

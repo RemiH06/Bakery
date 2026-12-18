@@ -13,7 +13,8 @@ from pathlib import Path
 import httpx
 from pydantic import BaseModel, ValidationError
 
-from .schemas import Dictamen, Ficha, Glosa, Reformulacion, RespuestaCitada, RespuestaLegal, Resumen, clasificacion
+from .schemas import (Dictamen, DictamenNube, Ficha, Glosa, Reformulacion, ReformulacionNube, RespuestaCitada, RespuestaLegal,
+                      RespuestaLegalNube, Resumen, clasificacion)
 
 # Esquemas de una sola llamada que leen todos los archivos juntos
 UNA_LLAMADA: dict[str, type[BaseModel]] = {"resumen": Resumen, "ficha": Ficha, "respuesta": RespuestaCitada,
@@ -29,6 +30,12 @@ MAX_BYTES = 20_000_000  # no leer un archivo enorme solo para rechazarlo despué
 INTENTOS = 2  # el primero más un reintento; después, error para que Claude decida
 # Una respuesta útil cabe de sobra; sin tope, Bonsai se quedó en bucle 1,129 s y 16.7k tokens (2026-10-27)
 MAX_SALIDA = 4096
+# Un Baker con `nube` (ID de OpenRouter) va primero ahí si hay BAKERS_NUBE_KEY, y al modelo local si la nube falla. Sin la
+# llave, o con `local`, todo sigue en Pixilate. El tope incluye lo que el modelo piensa antes de responder.
+NUBE_URL = "https://openrouter.ai/api"
+NUBE_MAX_SALIDA = 8000
+NUBE_ESQUEMAS: dict[type[BaseModel], type[BaseModel]] = {
+    RespuestaLegal: RespuestaLegalNube, Dictamen: DictamenNube, Reformulacion: ReformulacionNube}
 
 
 class BakerError(Exception):
@@ -41,6 +48,31 @@ def _cliente(timeout: float) -> httpx.Client:
     except KeyError as e:
         raise BakerError(f"Falta la variable de entorno {e.args[0]} (ver bakers/README.md)") from None
     return httpx.Client(base_url=url.rstrip("/"), headers={"Authorization": f"Bearer {key}"}, timeout=timeout)
+
+
+def _nube(cfg: dict) -> tuple[httpx.Client, dict] | None:
+    """(cliente, cfg) para el modelo de la nube del Baker, o None si no tiene o falta la llave."""
+    key = os.environ.get("BAKERS_NUBE_KEY")
+    if not cfg.get("nube") or not key:
+        return None
+    url = os.environ.get("BAKERS_NUBE_URL", NUBE_URL).rstrip("/")
+    c = httpx.Client(base_url=url, headers={"Authorization": f"Bearer {key}"}, timeout=120)
+    anthropic = cfg["nube"].startswith("anthropic/")
+    return c, {**cfg, "modelo": cfg["nube"], "sistema": sistema(cfg, nube=True),
+               "max_salida": cfg.get("nube_max_salida", NUBE_MAX_SALIDA),
+               # Anthropic rechaza `temperature` con el pensamiento encendido; los demás proveedores deben aceptar todo
+               # lo que se pide (el esquema), y ninguno guarda las peticiones para entrenar.
+               "temperatura": None if anthropic else cfg["temperatura"],
+               "extra": {"usage": {"include": True},
+                         "provider": {"data_collection": "deny"} | ({} if anthropic else {"require_parameters": True})},
+               "chat": url + "/v1/chat/completions"}
+
+
+def sistema(cfg: dict, nube: bool = False) -> str:
+    """El prompt de sistema con `{callar}` resuelto: un modelo de la nube obedece mejor que Bonsai y callaba de más."""
+    if "callar" not in cfg:
+        return cfg["sistema"]
+    return cfg["sistema"].replace("{callar}", cfg.get("callar_nube", cfg["callar"]) if nube else cfg["callar"])
 
 
 def leer(rutas: list[str]) -> list[tuple[Path, str]]:
@@ -72,17 +104,19 @@ def _llamar(c: httpx.Client, cfg: dict, mensaje: str | list[dict], esquema: type
     `historial` son los turnos previos (`role` y `content`) de un Baker multi-turno, entre sistema y mensaje."""
     cuerpo = {
         "model": cfg["modelo"],
-        "temperature": cfg["temperatura"],
         "max_tokens": cfg.get("max_salida", MAX_SALIDA),
-        "messages": [{"role": "system", "content": cfg["sistema"]}, *historial,
+        "messages": [{"role": "system", "content": sistema(cfg)}, *historial,
                      {"role": "user", "content": _tope(mensaje) if isinstance(mensaje, str) else mensaje}],
         "response_format": {
             "type": "json_schema",
             "json_schema": {"name": esquema.__name__, "schema": esquema.model_json_schema()},
         },
+        **cfg.get("extra", {}),
     }
+    if cfg["temperatura"] is not None:
+        cuerpo["temperature"] = cfg["temperatura"]
     # Solo el chat puede ir por Wicker (prioridad); estado, descargas, embeddings y audio siguen en BAKERS_URL.
-    chat = os.environ.get("BAKERS_CHAT_URL", "").rstrip("/") + "/v1/chat/completions"
+    chat = cfg.get("chat") or os.environ.get("BAKERS_CHAT_URL", "").rstrip("/") + "/v1/chat/completions"
     for _ in range(INTENTOS):
         try:
             r = c.post(chat, json=cuerpo)
@@ -105,6 +139,8 @@ def _llamar(c: httpx.Client, cfg: dict, mensaje: str | list[dict], esquema: type
         uso["entrada"] += datos["usage"]["prompt_tokens"]
         uso["salida"] += datos["usage"]["completion_tokens"]
         uso["intentos"] += 1
+        if (costo := datos["usage"].get("cost")) is not None:  # OpenRouter, en dólares
+            uso["costo"] = round(uso.get("costo", 0) + costo, 6)
         # Reintentar no sirve: con temperatura baja el bucle se repite
         if datos["choices"][0].get("finish_reason") == "length":
             raise BakerError(f"El modelo llegó al tope de {cuerpo['max_tokens']} tokens sin cerrar la respuesta (bucle): "
@@ -123,9 +159,18 @@ def _llamar(c: httpx.Client, cfg: dict, mensaje: str | list[dict], esquema: type
     raise BakerError(f"Respuesta fuera de esquema tras {INTENTOS} intentos: {error}")
 
 
-def _una_llamada(c, cfg, tarea, textos, esquema, uso) -> dict:
+def _una_llamada(c, cfg, tarea, textos, esquema, uso, local=False) -> dict:
     cuerpo = "\n\n".join(f"=== {p.name} ===\n{t}" for p, t in textos)
-    return _llamar(c, cfg, f"Task: {tarea}\n\n{cuerpo}", esquema, uso).model_dump()
+    mensaje = f"Task: {tarea}\n\n{cuerpo}"
+    if not local and (nube := _nube(cfg)):
+        n, cfg_nube = nube
+        try:
+            with n:
+                return _llamar(n, cfg_nube, mensaje, NUBE_ESQUEMAS.get(esquema, esquema), uso).model_dump()
+        except BakerError as e:
+            # Sin saldo, caída, bucle o fuera de esquema: responde Pixilate. Queda en el log para verlo en `baker log`.
+            uso["nube_error"] = str(e)[:300]
+    return _llamar(c, cfg, mensaje, esquema, uso).model_dump()
 
 
 def _clasificar(c, cfg, tarea, textos, categorias, uso) -> dict:
@@ -156,7 +201,8 @@ def _clasificar(c, cfg, tarea, textos, categorias, uso) -> dict:
     }
 
 
-def bake(baker: str, tarea: str, rutas: list[str], categorias: list[str] | None = None) -> dict:
+def bake(baker: str, tarea: str, rutas: list[str], categorias: list[str] | None = None, local: bool = False) -> dict:
+    """`local`: aunque el Baker tenga `nube`, solo Pixilate (p. ej., si la tarea lleva un documento de quien consulta)."""
     if baker not in BAKERS:
         raise BakerError(f"No existe el Baker {baker!r}; hay: {', '.join(BAKERS)}")
     cfg = BAKERS[baker]
@@ -169,7 +215,7 @@ def bake(baker: str, tarea: str, rutas: list[str], categorias: list[str] | None 
         # tiempo largo: la primera llamada puede esperar a que llama-swap cargue el modelo desde disco
         with _cliente(timeout=600) as c:
             if cfg["esquema"] in UNA_LLAMADA:
-                res = _una_llamada(c, cfg, tarea, textos, UNA_LLAMADA[cfg["esquema"]], uso)
+                res = _una_llamada(c, cfg, tarea, textos, UNA_LLAMADA[cfg["esquema"]], uso, local)
             else:
                 res = _clasificar(c, cfg, tarea, textos, categorias, uso)
         return res

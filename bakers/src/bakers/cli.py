@@ -14,6 +14,7 @@ def main() -> None:
     run.add_argument("-f", "--file", dest="rutas", action="append", required=True, help="repetible")
     run.add_argument("-t", "--tarea", required=True, help="qué debe sacar de los archivos")
     run.add_argument("-c", "--categoria", dest="categorias", action="append", help="clasificador; repetible")
+    run.add_argument("--local", action="store_true", help="solo Pixilate, aunque el Baker tenga `nube`")
     rr = sub.add_parser("reel", help="reels o videos cortos a nota de inspiración")
     rr.add_argument("fuentes", nargs="+", help="enlaces o rutas de video")
     rr.add_argument("-d", "--destino", help="carpeta de notas del proyecto (por defecto, junto al material)")
@@ -60,7 +61,7 @@ def main() -> None:
     a = ap.parse_args()
     try:
         if a.cmd == "run":
-            res = core.bake(a.baker, a.tarea, a.rutas, a.categorias)
+            res = core.bake(a.baker, a.tarea, a.rutas, a.categorias, a.local)
         elif a.cmd == "reel":
             res = reel.reel(a.fuentes, a.destino)
         elif a.cmd == "cola" and a.accion == "panel":
