@@ -418,9 +418,23 @@ def test_bloqueos_seguidos_la_detienen_hasta_reanudar(monkeypatch, reloj, tmp_pa
     assert cola.reanudar() == {"en_cola": 0} and cola.estado()["proximo"] is None
 
 
+def test_los_viejos_que_fallan_no_cuentan_al_freno(monkeypatch, reloj, tmp_path):
+    # 2026-12-21: la cola se puso al día y solo quedaban enlaces muertos de noviembre; dos 400 seguidos la detuvieron
+    monkeypatch.setattr(cola, "REVISAR", 10**6)
+    viejos = ["V1", "V2", "V3"]
+    llamadas = _descargas(monkeypatch, tmp_path, {v: ["HTTP Error 400: Bad Request"] * 9 for v in viejos})
+    cola.agregar(_enlaces(tmp_path, *(f"https://www.instagram.com/reel/{c}/" for c in viejos)))
+    cola._cambiar(lambda e: [e["items"][v].update(intentos=1) for v in viejos])
+    cola.bajar()
+    e = cola._leer()
+    assert all(e["items"][v]["estado"] == "fallido" for v in viejos) and not e.get("bloqueos_seguidos")
+    assert len(llamadas) == 6
+
+
 def test_los_que_ya_fallaron_tienen_turno(monkeypatch, reloj, tmp_path):
     """Con nuevos de sobra, 2 turnos al día van a los viejos; si fallan, ni pausa de bloqueo ni freno."""
     monkeypatch.setattr(cola, "REVISAR", 10**6)
+    monkeypatch.setattr(cola, "ENTRE", (1800, 2400))  # que las 20 quepan en un día
     _, dormidas = reloj
     viejos, nuevos = ["V1", "V2", "V3"], [f"N{n:02}" for n in range(30)]
     llamadas = _descargas(monkeypatch, tmp_path, {v: ["HTTP Error 400: Bad Request"] * 9 for v in viejos})
@@ -448,7 +462,7 @@ def test_fechas_y_atraso(monkeypatch, reloj, tmp_path):
     ahora, _ = reloj
     _descargas(monkeypatch, tmp_path, {})
     cola.agregar(_enlaces(tmp_path, "https://www.instagram.com/reel/AAA/"))
-    assert cola.estado()["atraso"] == {"real": None, "previsto": 0.0, "nuevos": 1}
+    assert cola.estado()["atraso"] == {"real": None, "previsto": round(1 / cola.TOPE, 1), "nuevos": 1}
     ahora[0] += timedelta(days=3)
     cola.bajar()
     i = cola._leer()["items"]["AAA"]

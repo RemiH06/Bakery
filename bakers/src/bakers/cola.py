@@ -29,9 +29,9 @@ from .core import BakerError
 COLA = Path.home() / ".bakers" / "cola"  # fuera del repo: son los enlaces de Remi
 ESTADO = COLA / "cola.json"
 ERRORES = COLA / "errores.jsonl"
-TOPE = 24                 # descargas por día; con 35 la cuenta desechable duró dos días (2026-12-06); con 100 (2026-11-11) y con 30 en ráfaga (2026-12-02) cerró la sesión
-HORAS = range(8, 24)      # solo baja de 8:00 a 23:59, como alguien despierto; con ENTRE caben ~26
-ENTRE = (1800, 2400)      # segundos entre descargas: el ritmo por hora es lo que delata; 24 llenan la ventana
+TOPE = 16                 # descargas por día; con 24 suspendieron la cuenta desechable a los 18 días (2026-12-21); con 35 duró dos días (2026-12-06); con 100 (2026-11-11) y con 30 en ráfaga (2026-12-02) cerró la sesión
+HORAS = range(8, 24)      # solo baja de 8:00 a 23:59, como alguien despierto; con ENTRE caben ~16
+ENTRE = (3000, 4200)      # segundos entre descargas: el ritmo por hora es lo que delata; 16 llenan la ventana
 BLOQUEO = (7200, 10800)   # segundos tras un error de Instagram
 FRENO = 2                 # bloqueos seguidos de Instagram que la detienen hasta `reanudar`: insistir es otra señal
 DETENIDA = 30             # días de la pausa del freno; en la práctica, hasta que Remi reanude
@@ -317,11 +317,12 @@ def bajar(tope: int = TOPE) -> dict:
                         item["intentos"] += 1
                         _pausa(e, random.uniform(*entre), "entre descargas", sitio)
                     elif tipo == "bloqueo":
+                        viejo = item["intentos"] > 0  # ya falló antes: puede ser el enlace, no cuenta al freno
                         item["intentos"] += 1
                         _pausa(e, random.uniform(*BLOQUEO), "bloqueo" if sitio else "Instagram", sitio)
-                        if not sitio:
+                        if not sitio and not viejo:
                             e["bloqueos_seguidos"] = e.get("bloqueos_seguidos", 0) + 1
-                        if not sitio and e["bloqueos_seguidos"] >= FRENO:
+                        if not sitio and e.get("bloqueos_seguidos", 0) >= FRENO:
                             _pausa(e, DETENIDA * 86400, f"detenida tras {FRENO} bloqueos seguidos (¿sesión cerrada?): "
                                    "revisar el Firefox y `baker cola reanudar`")
                     else:  # un enlace roto también fue una petición al sitio
