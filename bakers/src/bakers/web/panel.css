@@ -86,6 +86,7 @@ mark.actual { background: var(--acento2); color: var(--bg); }
   padding: clamp(14px, 2.4vw, 26px); box-shadow: 0 18px 40px color-mix(in srgb, var(--bg) 80%, transparent); min-height: 70vh; }
 
 /* ── Controles ── */
+.controles { margin: 14px 0; }
 .boton { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 36px; padding: 6px 14px;
   font: 14px var(--sans); color: var(--texto); background: var(--bg2); border: 1px solid var(--borde2); border-radius: 999px;
   cursor: pointer; text-decoration: none; }
@@ -368,7 +369,8 @@ details summary { cursor: pointer; padding: 6px 0; min-height: 32px; }
   .marca h1 { font-size: 1.45rem; }
   .barra { grid-template-columns: minmax(0, 1fr); }
   .hoja-vista { padding: 12px; border-radius: 0; margin: 0 calc(-1 * var(--gutter)); border-left: 0; border-right: 0; }
-  .separadores { padding-left: 0; }
+  .separadores { padding-left: 0; gap: 2px; }
+  .separador { flex: 1 1 auto; justify-content: center; min-height: 44px; padding: 6px 4px 4px; font-size: .9rem; white-space: nowrap; }
   .hoja { padding: 16px 14px 24px 34px; margin: 0 -4px; }
   .hoja::before { left: 24px; }
   .hoja::after { left: 6px; }

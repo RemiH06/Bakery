@@ -262,3 +262,8 @@ def test_acciones_solo_con_json(url):
     assert httpx.post(f"{url}/api/agregar", headers=YO, data={"texto": "https://x.com/a"}).status_code == 400
     assert httpx.post(f"{url}/api/reintentar", headers=YO, json={"tipo": "todo"}).status_code == 400
     assert httpx.post(f"{url}/api/reintentar", headers=YO, json={}).json() == {"reintentados": 0, "en_cola": 0}
+    for malo in ({"tarea": "todo", "pausar": True}, {"tarea": "bajar"}, {"tarea": "bajar", "pausar": "no"}):
+        assert httpx.post(f"{url}/api/pausa", headers=YO, json=malo).status_code == 400
+    assert httpx.post(f"{url}/api/pausa", json={"tarea": "bajar", "pausar": True}).status_code == 403
+    assert "bajar" in httpx.post(f"{url}/api/pausa", headers=YO, json={"tarea": "bajar", "pausar": True}).json()["pausadas"]
+    assert httpx.post(f"{url}/api/pausa", headers=YO, json={"tarea": "bajar", "pausar": False}).json() == {"pausadas": {}}

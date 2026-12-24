@@ -44,6 +44,7 @@ export function crear(raiz, refrescar) {
     seccion, secciones,
     el("div", { class: "fila" }, el("button", { class: "boton primario", type: "submit" }, "Guardar"), aviso));
 
+  const controles = el("div", { class: "fila controles", role: "group", "aria-label": "Pausar o continuar" });
   const camino = el("ol", { class: "camino", "aria-label": "Piezas por estado, en el orden en que avanzan" });
   // Piezas y Registro son pestañas de la misma tarjeta: no se ven a la vez
   const panelPiezas = el("div", { class: "pila", id: "cola-piezas", role: "tabpanel", "aria-labelledby": "tab-piezas" },
@@ -64,7 +65,7 @@ export function crear(raiz, refrescar) {
   verHoja("piezas");
 
   raiz.append(
-    el("section", { class: "tarjeta", "aria-labelledby": "t-resumen" }, el("h3", { id: "t-resumen" }, "Ahora"), resumen, camino),
+    el("section", { class: "tarjeta", "aria-labelledby": "t-resumen" }, el("h3", { id: "t-resumen" }, "Ahora"), resumen, controles, camino),
     el("section", { class: "tarjeta", "aria-labelledby": "t-agregar" }, el("h3", { id: "t-agregar" }, "Agregar enlaces o un texto"), form),
     cajaFallidos,
     el("section", { class: "tarjeta tarjeta-pestanas", "aria-label": "Piezas y registro" }, pestanas, panelPiezas, panelRegistro));
@@ -100,6 +101,21 @@ export function crear(raiz, refrescar) {
       el("button", { type: "button", class: `paso e-${e}`, "aria-pressed": String(filtro === e),
         onclick: () => { filtro = filtro === e ? "todos" : e; verHoja("piezas"); pintar(); } },
         el("span", { class: "punto", "aria-hidden": "true" }), el("span", {}, e), el("b", {}, String(c[e] || 0))))));
+  }
+
+  // La pausa de cada tarea, a mano y sin fecha; la de Instagram (tope, freno) es otra y va en su indicador
+  function pintarControles(d) {
+    const nombres = { bajar: "descargas", analizar: "análisis" };
+    poner(controles, ...Object.entries(nombres).flatMap(([tarea, n]) => {
+      const desde = d.resumen.pausadas[tarea];
+      return [el("button", { type: "button", class: "boton", onclick: async (ev) => {
+        ev.currentTarget.disabled = true;
+        try { await api("/api/pausa", { tarea, pausar: !desde }); }
+        catch (e) { avisar(e.message, true); }
+        refrescar();
+      } }, `${desde ? "Continuar" : "Pausar"} ${n}`),
+      desde ? el("span", { class: "tenue" }, `en pausa desde ${hora(desde)}`) : null];
+    }));
   }
 
   function pintarFallidos(d) {
@@ -156,7 +172,7 @@ export function crear(raiz, refrescar) {
 
   function pintar() {
     if (!ultimo) return;
-    pintarResumen(ultimo); pintarFallidos(ultimo); pintarFiltros(ultimo); pintarItems(ultimo);
+    pintarResumen(ultimo); pintarControles(ultimo); pintarFallidos(ultimo); pintarFiltros(ultimo); pintarItems(ultimo);
     const ss = [...new Set(ultimo.items.map(i => i.seccion).filter(Boolean))].sort();
     secciones.replaceChildren(...ss.map(s => el("option", { value: s })));
   }

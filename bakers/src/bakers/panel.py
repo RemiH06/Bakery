@@ -305,6 +305,10 @@ class _Panel(BaseHTTPRequestHandler):
                 if tipo not in (None, "enlace", "bloqueo", "analisis"):
                     return self._responder(400, {"error": f"tipo desconocido: {tipo}"})
                 res = cola.reintentar(tipo)
+            elif self.path == "/api/pausa":
+                if cuerpo.get("tarea") not in cola.TAREAS or not isinstance(cuerpo.get("pausar"), bool):
+                    return self._responder(400, {"error": f"tarea ({' o '.join(cola.TAREAS)}) y pausar (true o false)"})
+                res = cola.pausar(cuerpo["tarea"], cuerpo["pausar"])
             elif self.path == "/api/nota/clase":
                 if not (c := self._carpeta({})):
                     return

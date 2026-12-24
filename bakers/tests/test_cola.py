@@ -478,3 +478,51 @@ def test_una_descarga_buena_reinicia_el_freno(monkeypatch, reloj, tmp_path):
     cola.agregar(_enlaces(tmp_path, *(f"https://www.instagram.com/reel/{c}/" for c in ("AAA", "BBB", "CCC"))))
     cola.bajar()
     assert max(dormidas) < 86400  # bloqueo, bajada, bloqueo: nunca dos seguidos
+
+
+def test_pausar_bajar_sobrevive_y_continua(monkeypatch, reloj, tmp_path):
+    ahora, _ = reloj
+    llamadas = _descargas(monkeypatch, tmp_path, {})
+    cola.agregar(_enlaces(tmp_path, "https://www.instagram.com/reel/AAA/"))
+    assert list(cola.pausar("bajar")["pausadas"]) == ["bajar"]
+    empezo, dormir = ahora[0], cola._dormir_hasta
+
+    def media_hora(t):  # nada baja en 30 min; luego Remi continúa desde otro proceso
+        assert llamadas == []
+        dormir(t)
+        if ahora[0] - empezo >= timedelta(minutes=30):
+            cola.pausar("bajar", False)
+
+    monkeypatch.setattr(cola, "_dormir_hasta", media_hora)
+    assert cola.bajar()["conteo"] == {"bajado": 1}
+    assert timedelta(minutes=30) <= ahora[0] - empezo <= timedelta(minutes=32)
+    with pytest.raises(BakerError):
+        cola.pausar("todo")
+
+
+def test_continuar_no_quita_el_freno_de_instagram(reloj):
+    cola._cambiar(lambda e: cola._pausa(e, 86400, "detenida"))
+    cola.pausar("bajar")
+    cola.pausar("bajar", False)
+    assert cola.estado()["motivo"] == "detenida" and cola.estado()["proximo"] and cola.estado()["pausadas"] == {}
+
+
+def test_pausar_analizar_corta_a_media_pieza(monkeypatch, reloj, tmp_path):
+    _bajados(monkeypatch, tmp_path, "AAA")
+    monkeypatch.setattr(cola, "VIGILAR", 0.01)
+    monkeypatch.setattr(core, "estado", lambda: {"marcha": "alta", "cargados": []})
+    monkeypatch.setattr(cola, "_descargar", lambda modelos: None)
+
+    def reel_falso(fuentes, destino, modelo, parar, pistas):
+        cola.pausar("analizar")
+        limite = time.monotonic() + 10
+        while not parar():
+            assert time.monotonic() < limite, "el vigía no vio la pausa"
+            time.sleep(0.01)
+        return [{"fuente": f, "error": "model unloaded"} for f in fuentes]
+
+    monkeypatch.setattr(reel, "reel", reel_falso)
+    assert cola.analizar("notas")["conteo"] == {"bajado": 1}
+    assert "intentos_analisis" not in cola._leer()["items"]["AAA"]
+    monkeypatch.setattr(reel, "reel", lambda *a: pytest.fail("en pausa no analiza"))
+    assert cola.analizar("notas")["conteo"] == {"bajado": 1}

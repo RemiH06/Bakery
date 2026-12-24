@@ -36,7 +36,9 @@ BLOQUEO = (7200, 10800)   # segundos tras un error de Instagram
 FRENO = 2                 # bloqueos seguidos de Instagram que la detienen hasta `reanudar`: insistir es otra señal
 DETENIDA = 30             # días de la pausa del freno; en la práctica, hasta que Remi reanude
 ENTRE_OTROS = (60, 180)   # segundos entre descargas de un mismo sitio sin sesión: no hay cuenta que cuidar, sí la IP
+TAREAS = ("bajar", "analizar")  # lo que se puede pausar por separado (`pausar`)
 REVISAR = 300             # segundos a lo más dormido: un enlace de otro sitio no espera la pausa de Instagram
+PAUSADA = 60              # segundos entre revisiones de si ya se puede continuar
 DESACORTAR = 8            # segundos en total para resolver los enlaces cortos de un texto
 RED = 300                 # sin red (p. ej. al despertar de la suspensión): reintenta sin contar
 STRIKES = 3               # un enlace que da "bloqueo" 3 veces es privado o borrado, no la cuenta
@@ -140,6 +142,29 @@ def _candado(cual: str = "bajar"):
         yield
     finally:
         f.close()
+
+
+def _pausada(tarea: str) -> bool:
+    try:
+        return tarea in _leer().get("pausadas", {})
+    except OSError:  # en Windows, justo mientras otro proceso reemplaza el archivo: se ve en la siguiente revisión
+        return False
+
+
+def pausar(tarea: str, si: bool = True) -> dict:
+    """Pausa (o continúa) `bajar` o `analizar` hasta nuevo aviso, aunque el proceso se reinicie. Es aparte de las
+    pausas de cada sitio: continuar no quita el freno de Instagram, eso es `reanudar`."""
+    if tarea not in TAREAS:
+        raise BakerError(f"tarea desconocida: {tarea!r}")
+
+    def fn(e: dict) -> None:
+        p = e.setdefault("pausadas", {})
+        if si:
+            p.setdefault(tarea, _ahora().isoformat(timespec="seconds"))
+        else:
+            p.pop(tarea, None)
+
+    return {"pausadas": _cambiar(fn)["pausadas"]}
 
 
 def _tipo(error: str) -> str:
@@ -286,6 +311,12 @@ def bajar(tope: int = TOPE) -> dict:
             if not pendientes:
                 print(f"[cola] nada pendiente ({_ahora():%Y-%m-%d %H:%M})", flush=True)
                 return estado()
+            if "bajar" in e.get("pausadas", {}):
+                if dicho != (aviso := "[cola] descargas en pausa: `baker cola continuar bajar`"):
+                    print(aviso, flush=True)
+                    dicho = aviso
+                _dormir_hasta(_ahora() + timedelta(seconds=PAUSADA))
+                continue
             turno = []
             e = _cambiar(lambda e: turno.append(_turno(e, tope)))  # pudo cambiar el día o fijar la pausa
             clave, cuando, motivo = turno[0]
@@ -422,7 +453,8 @@ def estado() -> dict:
         por[i["estado"]] = por.get(i["estado"], 0) + 1
     fallidos = {k: (i.get("error") or "")[-120:] for k, i in e["items"].items() if i["estado"] == "fallido"}
     return {"conteo": por, "bajados_hoy": e["bajados_hoy"] if e["dia"] == _ahora().date().isoformat() else 0,
-            "proximo": e["pausa_hasta"], "motivo": e["motivo"], "atraso": _atraso(e), "fallidos": fallidos}
+            "proximo": e["pausa_hasta"], "motivo": e["motivo"], "atraso": _atraso(e), "fallidos": fallidos,
+            "pausadas": e.get("pausadas", {})}
 
 
 def _caida(error: str) -> bool:
@@ -436,6 +468,8 @@ def _libre_gb() -> float:
 
 def _impedimento(min_libre: float) -> str | None:
     """Por qué no toca correr ahora, o None. Con un juego abierto (marcha distinta de `alta`) la visión no cabe."""
+    if _pausada("analizar"):
+        return "análisis en pausa"
     if (libre := _libre_gb()) < min_libre:
         return f"quedan {libre:.0f} GB libres, menos de {min_libre:.0f}"
     try:
