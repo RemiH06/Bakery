@@ -68,6 +68,14 @@ sudo remote/debian/agente-setup.sh   # la primera vez deja /etc/bakery-agente.to
 
 Crea el usuario `bakery-agente` (sin shell ni home, en `systemd-journal` para leer logs), copia el agente a `/opt/bakery-agente` (de root: el usuario de siempre no puede cambiar el código del servicio), genera la regla de polkit que solo le deja iniciar, detener y reiniciar las unidades de `acciones`, instala la unidad `bakery-agente` endurecida (`NoNewPrivileges`, `ProtectSystem=strict`, `ProtectHome`, 128 MB) y la publica solo al tailnet en el 8094. Volver a correrlo al actualizar el agente o cambiar `acciones`. Verificar: `sudo -u bakery-agente systemctl --no-ask-password restart ssh` debe dar `Access denied`. Apagar: `sudo tailscale serve --https=8094 off && sudo systemctl disable --now bakery-agente`.
 
+### El panel desde una Pi
+
+Con `pagina = "/opt/bakery-agente/web"` y `panel = "https://<pixilate>.<tailnet>.ts.net:8093"` en `/etc/bakery-agente.toml`, el agente sirve también la página del panel en `https://<pi>.<tailnet>.ts.net:8094`: con Pixilate apagada sigue mostrando las máquinas y el botón para despertarla. Lo de cada máquina sale de su agente; la cola, las notas, Doll y Wicker se los pide el navegador al panel de Pixilate, así que esas hojas necesitan que esté encendida. Hacen falta tres cosas:
+
+- En la Pi, `[agentes]` con Pixilate: `pixilate = "https://<pixilate>.<tailnet>.ts.net:8093"`.
+- En `~\.bakers\agente.toml` de Pixilate, `origenes = ["https://<pi>.<tailnet>.ts.net:8094"]`: sin eso el panel no contesta a otra página. Reiniciar `panel`.
+- Correr `agente-setup.sh` desde un clon o con `web/` junto a `agente.py`. La página es una copia: al cambiar `bakers/src/bakers/web/`, volver a correrlo.
+
 ### Procesos y latidos
 
 El panel ordena todo en cuatro niveles: Bakery (la opción «Bakery (todas)» del menú de máquinas) > máquina > proyecto > proceso. Un **proceso** es un trabajo programado que deja un latido al terminar: un JSON en `/var/lib/bakery/latidos/` (Linux) o `~\.bakers\latidos\` (Windows) con su proyecto, proceso, código de salida y cada cuánto debe correr. El agente lo marca `bien`, `falló` o `atrasado` (pasó medio periodo de más, y al menos una hora) y avisa por ntfy una vez por cambio, también cuando vuelve a terminar bien. Durante 30 min tras arrancar no avisa atrasos: los timers se están poniendo al día.

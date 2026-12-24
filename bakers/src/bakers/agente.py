@@ -24,6 +24,8 @@ Configuración (TOML, fuera del repo: trae nombres del tailnet), en `~/.bakers/a
     servicios = ["adguardhome"]       # Linux: unidades que se muestran; Windows: filtro (vacío = todas las bakery-*)
     acciones = ["adguardhome"]
     ntfy = "/etc/bakery-agente.ntfy"  # opcional: NTFY_URL y NTFY_TOKEN del tema `bakery` (ntfy-setup.sh)
+    pagina = "/opt/bakery-agente/web" # opcional: sirve también la página del panel (la copia agente-setup.sh)
+    panel = "https://<pixilate>.<tailnet>.ts.net:8093"  # con `pagina`: a quién pide cola, notas, Doll y Wicker
     vigila = ["pixilate2"]            # nombres en el tailnet de otras máquinas: avisa si una se queda sin conexión
     [ordenes]
     despertar-pixilate = ["/usr/local/bin/wake-pixilate"]
@@ -77,6 +79,9 @@ JOBS = Path.home() / "bakery-jobs"  # logs de job.ps1
 # Fuera del home: en la Pi la escriben unidades de varios usuarios y la lee el del agente (grupo bakery-latidos)
 LATIDOS = Path(os.environ.get("BAKERY_LATIDOS") or (Path.home() / ".bakers" / "latidos" if WINDOWS else "/var/lib/bakery/latidos"))
 PROYECTO_BASE = "bakery"
+TIPOS = {".html": "text/html", ".css": "text/css", ".js": "text/javascript", ".woff2": "font/woff2",
+         ".svg": "image/svg+xml", ".txt": "text/plain"}  # lo que se sirve de `web/`
+_URL = re.compile(r"https://[\w.-]+(:\d{1,5})?", re.ASCII)  # sin ruta: también entra a la CSP
 _ACCION = threading.Lock()  # una acción a la vez: dos clics seguidos no lanzan dos reinicios
 
 
@@ -105,6 +110,8 @@ class Config:
     tuneles: tuple[str, ...] = ()  # métricas de cada cloudflared de esta máquina, p. ej. http://127.0.0.1:20241
     puertos: dict[int, tuple[str, str]] = field(default_factory=dict)  # puerto local -> (proyecto, servicio)
     vigila: tuple[str, ...] = ()  # otras máquinas del tailnet, por su nombre de MagicDNS
+    pagina: Path | None = None  # la página del panel, si esta máquina también la sirve
+    panel: str = ""  # de dónde salen cola, notas, Doll y Wicker para esa página
 
 
 def _comandos(datos: dict, seccion: str, ruta: Path) -> dict[str, tuple[str, ...]]:
@@ -139,7 +146,7 @@ def cargar(ruta: Path | None = None) -> Config:
     ordenes = _comandos(datos, "ordenes", ruta)
     agentes = {}
     for k, v in datos.get("agentes", {}).items():
-        if not NOMBRE.fullmatch(k) or not isinstance(v, str) or not re.fullmatch(r"https://[\w.-]+(:\d{1,5})?", v, re.ASCII):
+        if not NOMBRE.fullmatch(k) or not isinstance(v, str) or not _URL.fullmatch(v):
             raise SystemExit(f"Agente {k!r} en {ruta}: `nombre = \"https://host:puerto\"`, sin ruta")
         agentes[k] = v
     proyectos = []
@@ -150,6 +157,11 @@ def cargar(ruta: Path | None = None) -> Config:
     ntfy = datos.get("ntfy")
     if ntfy is not None and not isinstance(ntfy, str):
         raise SystemExit(f"`ntfy` en {ruta}: la ruta del archivo con NTFY_URL y NTFY_TOKEN")
+    pagina, panel = datos.get("pagina"), datos.get("panel", "")
+    if pagina is not None and not (isinstance(pagina, str) and Path(pagina).is_dir()):
+        raise SystemExit(f"`pagina` en {ruta}: la carpeta de la página del panel (web/)")
+    if not isinstance(panel, str) or (panel and not _URL.fullmatch(panel)) or bool(pagina) != bool(panel):
+        raise SystemExit(f"`pagina` y `panel` en {ruta} van juntos; `panel = \"https://host:puerto\"`, sin ruta")
     usa = []
     for patron, ids in datos.get("usa", {}).items():
         if not isinstance(ids, list) or len(ids) > MAX_USA or not all(isinstance(x, str) and ID.fullmatch(x) for x in ids):
@@ -166,7 +178,8 @@ def cargar(ruta: Path | None = None) -> Config:
     nombre = datos.get("nombre") or socket.gethostname().lower()
     return Config(nombre, lista("usuarios"), lista("origenes"), servicios, acciones, ordenes, agentes, tuple(proyectos),
                   Path(ntfy).expanduser() if ntfy else None, despliegues=_comandos(datos, "despliegues", ruta), usa=tuple(usa),
-                  tuneles=tuneles, puertos=puertos, vigila=tuple(x.lower() for x in lista("vigila", NOMBRE)))
+                  tuneles=tuneles, puertos=puertos, vigila=tuple(x.lower() for x in lista("vigila", NOMBRE)),
+                  pagina=Path(pagina) if pagina else None, panel=panel)
 
 
 def _correr(argv: list[str], timeout: int = 30) -> str:
@@ -1054,29 +1067,86 @@ def servir_eventos(handler: BaseHTTPRequestHandler, cfg: Config, consulta: dict,
         _en_vivo.release()
 
 
-class _Agente(BaseHTTPRequestHandler):
+# --- La página del panel ----------------------------------------------------------------------------------------
+# La sirve el panel y, con `pagina`, también el agente de una máquina siempre encendida: lo de cada máquina lo pide
+# a su agente y lo demás a `panel`, así que con Pixilate apagada la hoja «Máquinas» sigue viva.
+
+def csp(urls) -> str:
+    """Solo deja conectar a quien sirve la página y a esas máquinas (el navegador les habla directo)."""
+    conectar = " ".join(["'self'", *sorted(set(urls))])
+    return ("default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; "
+            f"connect-src {conectar}; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
+
+
+def estaticos(carpeta) -> dict[str, object]:
+    """Lista blanca de `web/` (ruta relativa con `/` -> archivo): una petición solo puede pedir lo que está aquí."""
+    def recorrer(d, pre=""):
+        for x in d.iterdir():
+            if x.is_dir():
+                yield from recorrer(x, f"{pre}{x.name}/")
+            elif Path(x.name).suffix in TIPOS:
+                yield f"{pre}{x.name}", x
+    return dict(recorrer(carpeta))
+
+
+def lista_maquinas(cfg: Config) -> dict:
+    """La propia va sin URL (mismo origen); `panel` vacío: quien sirve la página es el panel."""
+    return {"local": cfg.nombre, "agentes": cfg.agentes, "panel": cfg.panel}
+
+
+class Base(BaseHTTPRequestHandler):
+    """Respuestas y CORS del panel y del agente: solo los `origenes` de la configuración leen desde otra página."""
     cfg: Config = Config("")
+    web: dict[str, object] = {}
+    csp: str = csp(())
 
     def _origen(self) -> str | None:
         o = self.headers.get("Origin")
         return o if o in self.cfg.origenes else None
 
-    def _responder(self, codigo: int, cuerpo: dict | None) -> None:
-        datos = json.dumps(cuerpo, ensure_ascii=False).encode() if cuerpo is not None else b""
+    def _cors(self) -> list[tuple[str, str]]:
+        o = self._origen()
+        return [("Vary", "Origin"), *([("Access-Control-Allow-Origin", o)] if o else [])]
+
+    def _responder(self, codigo: int, cuerpo: dict | str | bytes | None, tipo: str = "application/json",
+                   cache: str = "no-store") -> None:
+        if isinstance(cuerpo, dict):
+            cuerpo = json.dumps(cuerpo, ensure_ascii=False)
+        datos = cuerpo.encode() if isinstance(cuerpo, str) else cuerpo or b""
         self.send_response(codigo)
-        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Type", tipo if tipo.startswith("font/") else f"{tipo}; charset=utf-8")
         self.send_header("Content-Length", str(len(datos)))
-        self.send_header("Cache-Control", "no-store")
+        self.send_header("Cache-Control", cache)
         self.send_header("X-Content-Type-Options", "nosniff")
-        self.send_header("Vary", "Origin")
-        if o := self._origen():
-            self.send_header("Access-Control-Allow-Origin", o)
-            if self.command == "OPTIONS":
-                self.send_header("Access-Control-Allow-Methods", "GET, POST")
-                self.send_header("Access-Control-Allow-Headers", "Content-Type")
-                self.send_header("Access-Control-Max-Age", "600")
+        self.send_header("Referrer-Policy", "no-referrer")  # un enlace a Instagram no se lleva la URL del panel
+        self.send_header("Content-Security-Policy", self.csp)
+        for k, v in self._cors():
+            self.send_header(k, v)
+        if self.command == "OPTIONS" and self._origen():
+            self.send_header("Access-Control-Allow-Methods", "GET, POST")
+            self.send_header("Access-Control-Allow-Headers", "Content-Type")
+            self.send_header("Access-Control-Max-Age", "600")
         self.end_headers()
         self.wfile.write(datos)
+
+    def _archivo(self, ruta: str) -> bool:
+        """Responde la página o uno de sus archivos; False si la ruta no es de la página."""
+        if ruta != "/" and not ruta.startswith("/web/"):
+            return False
+        nombre = "index.html" if ruta == "/" else ruta.removeprefix("/web/")
+        if not (x := self.web.get(nombre)):
+            self._responder(404, {"error": "no existe"})
+            return True
+        # Las fuentes no cambian; el resto se revalida en cada carga para que un `git pull` se vea de inmediato
+        cache = "public, max-age=604800, immutable" if nombre.startswith("fuentes/") else "no-cache"
+        self._responder(200, x.read_bytes(), TIPOS[Path(nombre).suffix], cache)
+        return True
+
+    def do_OPTIONS(self) -> None:  # preflight: solo se contesta a los orígenes de la lista
+        self._responder(204 if self._origen() else 403, None)
+
+
+class _Agente(Base):
 
     def _permitido(self) -> bool:
         quien = self.headers.get("Tailscale-User-Login")
@@ -1085,16 +1155,15 @@ class _Agente(BaseHTTPRequestHandler):
             return False
         return True
 
-    def do_OPTIONS(self) -> None:  # preflight: solo se contesta a los orígenes del panel
-        self._responder(204 if self._origen() else 403, None)
-
     def do_GET(self) -> None:
         if self._permitido():
             url = urlsplit(self.path)
             if url.path == EN_VIVO:
-                o = self._origen()
-                return servir_eventos(self, self.cfg, parse_qs(url.query),
-                                      [("Vary", "Origin"), *([("Access-Control-Allow-Origin", o)] if o else [])])
+                return servir_eventos(self, self.cfg, parse_qs(url.query), self._cors())
+            if self.cfg.pagina and url.path == "/api/maquinas":
+                return self._responder(200, lista_maquinas(self.cfg))
+            if self.cfg.pagina and self._archivo(url.path):
+                return
             self._responder(*atender(self.cfg, "GET", url.path, parse_qs(url.query)))
 
     def do_POST(self) -> None:
@@ -1201,6 +1270,8 @@ def main(argv: list[str] | None = None) -> None:
     if not cfg.usuarios:
         raise SystemExit("Define `usuarios` en la configuración: sin lista, el agente no arranca")
     _Agente.cfg = cfg
+    if cfg.pagina:
+        _Agente.web, _Agente.csp = estaticos(cfg.pagina), csp([*cfg.agentes.values(), cfg.panel])
     muestrear()
     vigilar(cfg)
     servidor = ThreadingHTTPServer(("127.0.0.1", a.puerto), _Agente)

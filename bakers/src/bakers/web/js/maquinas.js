@@ -9,7 +9,7 @@
 // se vuelve a pedir en ese momento; las gráficas siguen a su ritmo (una muestra cada 5 s). Con la pestaña oculta se
 // cierra todo, y al volver a ella se pide de inmediato. El proceso `despliegue`
 // de un proyecto (cd.sh) trae «Desplegar ya», el modo automático y su log en vivo.
-import { api, el, hora, poner, svg } from "./util.js";
+import { api, el, hora, listaMaquinas, poner, svg } from "./util.js";
 import * as grafo from "./grafo.js";
 import { descripcion } from "./procesos.js";
 
@@ -580,7 +580,7 @@ export function crear(raiz, navegar) {
       estado = params;
       if (!maquinas) {
         try {
-          const d = await api("/api/maquinas");
+          const d = await listaMaquinas();
           maquinas = [{ nombre: d.local, url: "" }, ...Object.entries(d.agentes).map(([nombre, url]) => ({ nombre, url }))];
         } catch (e) { sello.textContent = `Sin lista de máquinas: ${e.message}`; return; }
         menu.replaceChildren(el("option", { value: TODAS }, "Bakery (todas)"), ...maquinas.map(m => el("option", { value: m.nombre }, m.nombre)));

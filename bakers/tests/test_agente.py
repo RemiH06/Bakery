@@ -2,7 +2,9 @@ import json
 import subprocess
 import sys
 import threading
+from dataclasses import replace
 from http.server import ThreadingHTTPServer
+from pathlib import Path
 
 import httpx
 import pytest
@@ -109,6 +111,35 @@ def test_identidad_y_origen(suelto):
     assert ajeno.status_code == 403 and "Access-Control-Allow-Origin" not in ajeno.headers
     r = httpx.get(f"{url}/api/log?servicio=dns", headers={**YO, "Origin": "https://malo.example"})
     assert "Access-Control-Allow-Origin" not in r.headers  # el navegador no le deja leer la respuesta
+
+
+def test_sirve_la_pagina_solo_si_se_pide(suelto, monkeypatch, tmp_path):
+    url, _ = suelto
+    for ruta in ("/", "/web/js/util.js", "/api/maquinas"):
+        assert httpx.get(f"{url}{ruta}", headers=YO).status_code == 404, ruta
+    web = Path(agente.__file__).with_name("web")
+    cfg = replace(agente._Agente.cfg, pagina=web, panel=PANEL, agentes={"horno": PANEL})
+    monkeypatch.setattr(agente._Agente, "cfg", cfg)
+    monkeypatch.setattr(agente._Agente, "web", agente.estaticos(web))
+    monkeypatch.setattr(agente._Agente, "csp", agente.csp([PANEL]))
+    r = httpx.get(url, headers=YO)
+    assert r.text.startswith("<!doctype html>") and f"connect-src 'self' {PANEL};" in r.headers["Content-Security-Policy"]
+    assert httpx.get(f"{url}/web/js/util.js", headers=YO).status_code == 200
+    assert httpx.get(f"{url}/web/../agente.py", headers=YO).status_code == 404
+    assert httpx.get(f"{url}/api/maquinas", headers=YO).json() == {"local": "fresa", "agentes": {"horno": PANEL}, "panel": PANEL}
+    assert httpx.get(url).status_code == 403  # sin tailscale serve
+
+
+def test_pagina_y_panel_van_juntos(tmp_path):
+    ruta = tmp_path / "agente.toml"
+    web = json.dumps(str(tmp_path))
+    ruta.write_text(f'pagina = {web}\npanel = "https://horno.ts.net:8093"\n', "utf-8")
+    assert agente.cargar(ruta).pagina == tmp_path
+    for malo in (f"pagina = {web}", 'panel = "https://horno.ts.net:8093"', f'pagina = {web}\npanel = "https://horno.ts.net/x; script-src *"',
+                 'pagina = "/no/existe"\npanel = "https://horno.ts.net:8093"'):
+        ruta.write_text(malo, "utf-8")
+        with pytest.raises(SystemExit):
+            agente.cargar(ruta)
 
 
 def test_acciones_en_lista_blanca(suelto):

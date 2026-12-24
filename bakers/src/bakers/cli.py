@@ -89,7 +89,8 @@ def main() -> None:
             res = core.estado()
     except core.BakerError as e:
         sys.exit(f"baker: {e}")
-    print(json.dumps(res, ensure_ascii=False, indent=2))
+    # En un renglón si no hay terminal: el latido de job.ps1 toma como resumen el último, y era «}»
+    print(json.dumps(res, ensure_ascii=False, indent=2 if sys.stdout.isatty() else None))
 
 
 def _hablar(producto: str) -> None:

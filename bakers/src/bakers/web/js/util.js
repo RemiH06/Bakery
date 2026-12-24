@@ -34,7 +34,23 @@ const MESES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "o
 export const fecha = (iso) => iso ? `${+iso.slice(8, 10)} ${MESES[+iso.slice(5, 7) - 1]} ${iso.slice(0, 4)}` : "";
 export const mes = (ym) => `${MESES[+ym.slice(5, 7) - 1]} ${ym.slice(0, 4)}`;
 
+// La página la sirve el panel o el agente de otra máquina (una Pi siempre encendida). En el segundo caso, lo que no es
+// de una máquina (cola, notas, Doll, Wicker) se pide a `panel`. Si la lista falla no se guarda: la siguiente la vuelve a pedir.
+let lista = null;
+export const listaMaquinas = () => lista ||= pedir("/api/maquinas").catch(e => { lista = null; throw e; });
+const DEL_PANEL = /^\/api\/(estado|agregar|pausa|reintentar|notas?|clases|doll|wicker)(?=[/?]|$)/;
+
 export async function api(ruta, cuerpo, senal) {
+  if (!DEL_PANEL.test(ruta)) return pedir(ruta, cuerpo, senal);
+  const { panel } = await listaMaquinas();
+  try { return await pedir((panel || "") + ruta, cuerpo, senal); }
+  catch (e) {
+    if (panel && e instanceof TypeError) throw new Error("Pixilate no responde: despiértala desde la hoja Máquinas");
+    throw e;
+  }
+}
+
+async function pedir(ruta, cuerpo, senal) {
   const r = await fetch(ruta, cuerpo
     ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(cuerpo), signal: senal }
     : { signal: senal });

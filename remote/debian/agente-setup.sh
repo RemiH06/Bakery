@@ -36,6 +36,12 @@ ntfy_origen="$(getent passwd "$dueno" | cut -d: -f6)/.config/ntfy/bakery.env"
 # Copia de root: el usuario de siempre (con sudo) no puede cambiar el código que corre el servicio
 install -d -o root -g root -m 755 /opt/bakery-agente
 install -o root -g root -m 644 "$origen" /opt/bakery-agente/agente.py
+# La página del panel, si viene junto a agente.py: solo se sirve con `pagina` y `panel` en la configuración
+if [[ -f "$(dirname "$origen")/web/index.html" ]]; then
+  rm -rf /opt/bakery-agente/web
+  cp -r --no-preserve=all "$(dirname "$origen")/web" /opt/bakery-agente/web
+  chmod -R u=rwX,go=rX /opt/bakery-agente/web
+fi
 
 if [[ ! -f $config ]]; then
   cat > "$config" <<EOF
@@ -45,6 +51,8 @@ usuarios = []      # logins del tailnet que pueden entrar, p. ej. ["alguien@gith
 origenes = []      # el panel, p. ej. ["https://<pixilate>.<tailnet>.ts.net:8093"]
 servicios = []     # unidades de systemd que se muestran, sin .service
 acciones = []      # las que se pueden iniciar, detener y reiniciar (también en servicios)
+# pagina = "/opt/bakery-agente/web"  # servir aquí también el panel; \`panel\` es el que tiene cola y notas
+# panel = "https://<pixilate>.<tailnet>.ts.net:8093"
 # ntfy = "/etc/bakery-agente.ntfy"  # avisos de procesos que fallan o dejan de correr (lo copia este script)
 
 [proyecto]

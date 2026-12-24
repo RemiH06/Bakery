@@ -1,7 +1,7 @@
 // Árbol de enlaces de Bakery: máquina > proyecto > enlace, cada uno con su alcance (público o tailnet) y si su
 // servicio responde. Cada máquina lo lee en vivo de `tailscale serve` y del /config de sus túneles de Cloudflare
 // (ver `enlaces` en agente.py): aquí no hay lista a mano. El proyecto sale de `[puertos]` del agente de cada máquina.
-import { api, el, enlace, poner } from "./util.js";
+import { api, el, enlace, listaMaquinas, poner } from "./util.js";
 
 const CADA = 60000;    // ms entre consultas con la hoja a la vista
 const ESPERA = 12000;  // cada máquina prueba sus destinos (3 s) después de leer tailscale y los túneles
@@ -74,7 +74,7 @@ export function crear(raiz, navegar) {
       estado = params;
       if (!maquinas) {
         try {
-          const d = await api("/api/maquinas");
+          const d = await listaMaquinas();
           maquinas = [{ nombre: d.local, url: "" }, ...Object.entries(d.agentes).map(([nombre, url]) => ({ nombre, url }))];
         } catch (e) { sello.textContent = `Sin lista de máquinas: ${e.message}`; return; }
       }

@@ -1,5 +1,6 @@
 import sys
 import threading
+from dataclasses import replace
 from datetime import datetime
 from http.server import ThreadingHTTPServer
 
@@ -248,13 +249,27 @@ def test_doll_otro_floppy(con_notas, monkeypatch, tmp_path):
 
 def test_maquinas(url):
     r = httpx.get(f"{url}/api/maquinas", headers=YO)
-    assert r.json() == {"local": "horno", "agentes": {"fresa": "https://fresa.ejemplo.ts.net:8094"}}
+    assert r.json() == {"local": "horno", "agentes": {"fresa": "https://fresa.ejemplo.ts.net:8094"}, "panel": ""}
     # El navegador habla directo con los agentes: la CSP solo deja conectar a esos
     assert "connect-src 'self' https://fresa.ejemplo.ts.net:8094;" in r.headers["Content-Security-Policy"]
     # Las acciones de la máquina local pasan por el agente: sin `acciones`, nada se controla
     assert httpx.post(f"{url}/api/accion", headers=YO, json=[1]).status_code == 400
     assert httpx.post(f"{url}/api/orden", headers=YO, json={"orden": "x"}).status_code == 404
     assert httpx.get(f"{url}/api/maquinas").status_code == 403
+
+
+def test_solo_la_pagina_de_la_lista_usa_el_panel_desde_otro_origen(url, monkeypatch):
+    fresa, malo = "https://fresa.ejemplo.ts.net:8094", "https://malo.example"
+    pre = {"Access-Control-Request-Method": "POST", "Access-Control-Request-Headers": "content-type"}
+    assert httpx.options(f"{url}/api/agregar", headers={"Origin": fresa, **pre}).status_code == 403  # sin `origenes`, nadie
+    monkeypatch.setattr(panel._Panel, "cfg", replace(panel._Panel.cfg, origenes=(fresa,)))
+    r = httpx.options(f"{url}/api/agregar", headers={"Origin": fresa, **pre})
+    assert r.status_code == 204 and r.headers["Access-Control-Allow-Origin"] == fresa
+    assert r.headers["Access-Control-Allow-Headers"] == "Content-Type"
+    assert httpx.get(f"{url}/api/estado", headers={**YO, "Origin": fresa}).headers["Access-Control-Allow-Origin"] == fresa
+    assert httpx.options(f"{url}/api/agregar", headers={"Origin": malo, **pre}).status_code == 403
+    assert "Access-Control-Allow-Origin" not in httpx.get(f"{url}/api/estado", headers={**YO, "Origin": malo}).headers
+    assert httpx.get(f"{url}/api/estado", headers={"Origin": fresa}).status_code == 403  # el origen no es identidad
 
 
 def test_acciones_solo_con_json(url):

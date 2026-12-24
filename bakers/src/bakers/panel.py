@@ -5,7 +5,8 @@ idea) no va a la cola: se guarda tal cual en la bandeja.
 Escucha en 127.0.0.1 y lo publica `tailscale serve`, que agrega `Tailscale-User-Login` con quien entra: sin ese
 encabezado (algo que no llegó por el tailnet) responde 403, y con `BAKERS_PANEL_USUARIOS` (logins separados por
 coma) solo deja pasar a esos. Las acciones van por POST con JSON: un sitio ajeno abierto en el navegador no
-puede mandarlas sin un preflight de CORS que este servidor nunca contesta. Biblioteca estándar, sin dependencias.
+puede mandarlas sin un preflight de CORS, que solo se contesta a los `origenes` de `agente.toml` (la misma página
+servida por el agente de una Pi). Biblioteca estándar, sin dependencias.
 La página y sus fuentes salen de `web/`, sin nada externo: la CSP no deja cargar ni ejecutar otra cosa.
 """
 import json
@@ -14,7 +15,7 @@ import re
 import subprocess
 import threading
 from collections import deque
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import ThreadingHTTPServer
 from importlib.resources import files
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
@@ -27,27 +28,6 @@ MAX_CUERPO = 64_000
 RENGLONES = 40  # de cada log y de errores.jsonl
 LOGS = ("cola", "analizar", "panel")  # los de job.ps1 que tocan la cola; ahí también hay pruebas viejas
 WEB = files("bakers").joinpath("web")
-TIPOS = {".html": "text/html", ".css": "text/css", ".js": "text/javascript", ".woff2": "font/woff2",
-         ".svg": "image/svg+xml", ".txt": "text/plain"}
-def _csp(agentes: dict[str, str]) -> str:
-    """Solo deja conectar al panel mismo y a los agentes de las otras máquinas (el navegador les habla directo)."""
-    conectar = " ".join(["'self'", *sorted(set(agentes.values()))])
-    return ("default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; "
-            f"connect-src {conectar}; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
-
-
-CSP = _csp({})
-
-
-def _estaticos() -> dict[str, object]:
-    """Lista blanca de `web/` (ruta relativa con `/` -> archivo): una petición solo puede pedir lo que está aquí."""
-    def recorrer(d, pre=""):
-        for x in d.iterdir():
-            if x.is_dir():
-                yield from recorrer(x, f"{pre}{x.name}/")
-            elif Path(x.name).suffix in TIPOS:
-                yield f"{pre}{x.name}", x
-    return dict(recorrer(WEB))
 
 
 def guardar_texto(texto: str, bandeja: Path, pista: str | None = None) -> Path:
@@ -171,15 +151,13 @@ def _estados_cola() -> dict[str, str]:
     return {Path(i["nota"]).name: i["estado"] for i in cola._leer()["items"].values() if i.get("nota")}
 
 
-class _Panel(BaseHTTPRequestHandler):
+class _Panel(agente.Base):
     logs: Path | None = None
     bandeja: Path | None = None
     usuarios: set[str] = set()
     carpetas: dict[str, notas.Carpeta] = {}  # "inspo" y "bandeja", las que se hayan dado al arrancar
-    web: dict[str, object] = {}
     doll: str | None = None  # Python del entorno de Doll
-    maquina: agente.Config = agente.Config("")  # esta máquina; sus `agentes` son las demás
-    csp: str = CSP
+    # `cfg` (de Base) es esta máquina; sus `agentes` son las demás y sus `origenes`, las otras páginas que lo usan
 
     def _permitido(self) -> bool:
         quien = self.headers.get("Tailscale-User-Login")
@@ -187,28 +165,6 @@ class _Panel(BaseHTTPRequestHandler):
             self._responder(403, {"error": "solo desde el tailnet"})
             return False
         return True
-
-    def _responder(self, codigo: int, cuerpo: dict | str | bytes, tipo: str = "application/json",
-                   cache: str = "no-store") -> None:
-        if isinstance(cuerpo, dict):
-            cuerpo = json.dumps(cuerpo, ensure_ascii=False)
-        datos_ = cuerpo.encode() if isinstance(cuerpo, str) else cuerpo
-        self.send_response(codigo)
-        self.send_header("Content-Type", tipo if tipo.startswith("font/") else f"{tipo}; charset=utf-8")
-        self.send_header("Content-Length", str(len(datos_)))
-        self.send_header("Cache-Control", cache)
-        self.send_header("X-Content-Type-Options", "nosniff")
-        self.send_header("Referrer-Policy", "no-referrer")  # un enlace a Instagram no se lleva la URL del panel
-        self.send_header("Content-Security-Policy", self.csp)
-        self.end_headers()
-        self.wfile.write(datos_)
-
-    def _archivo(self, nombre: str) -> None:
-        if not (x := self.web.get(nombre)):
-            return self._responder(404, {"error": "no existe"})
-        # Las fuentes no cambian; el resto se revalida en cada carga para que un `git pull` se vea de inmediato
-        cache = "public, max-age=604800, immutable" if nombre.startswith("fuentes/") else "no-cache"
-        self._responder(200, x.read_bytes(), TIPOS[Path(nombre).suffix], cache)
 
     def _carpeta(self, q: dict) -> notas.Carpeta | None:
         fuente = q.get("fuente", ["inspo"])[0]
@@ -229,11 +185,9 @@ class _Panel(BaseHTTPRequestHandler):
         url = urlsplit(self.path)
         q = parse_qs(url.query)
         uno = lambda k: (q.get(k, [""])[0].strip() or None)  # noqa: E731
-        if url.path == "/":
-            self._archivo("index.html")
-        elif url.path.startswith("/web/"):
-            self._archivo(url.path.removeprefix("/web/"))
-        elif url.path == "/api/estado":
+        if self._archivo(url.path):
+            return
+        if url.path == "/api/estado":
             self._responder(200, datos(self.logs))
         elif url.path == "/api/notas":
             if c := self._carpeta(q):
@@ -252,11 +206,11 @@ class _Panel(BaseHTTPRequestHandler):
                 except BakerError as err:
                     self._responder(404, {"error": str(err)})
         elif url.path == "/api/maquinas":  # la propia por el panel; las demás, por su agente
-            self._responder(200, {"local": self.maquina.nombre, "agentes": self.maquina.agentes})
-        elif url.path == agente.EN_VIVO:  # el navegador ya es del mismo origen: sin CORS
-            agente.servir_eventos(self, self.maquina, q, [])
+            self._responder(200, agente.lista_maquinas(self.cfg))
+        elif url.path == agente.EN_VIVO:
+            agente.servir_eventos(self, self.cfg, q, self._cors())
         elif url.path in agente.RUTAS:
-            self._responder(*agente.atender(self.maquina, "GET", url.path, q))
+            self._responder(*agente.atender(self.cfg, "GET", url.path, q))
         elif url.path in ("/api/wicker/estado", "/api/wicker/uso", "/api/wicker/entregas"):
             self._responder(*wicker.pedir("GET", url.path.removeprefix("/api/wicker")))
         elif url.path in ("/api/doll", "/api/doll/floppies"):
@@ -325,7 +279,7 @@ class _Panel(BaseHTTPRequestHandler):
             elif self.path in agente.RUTAS:
                 if not isinstance(cuerpo, dict):
                     return self._responder(400, {"error": "JSON inválido (un objeto)"})
-                return self._responder(*agente.atender(self.maquina, "POST", self.path, {}, cuerpo))
+                return self._responder(*agente.atender(self.cfg, "POST", self.path, {}, cuerpo))
             elif self.path == "/api/doll/preguntar":  # POST: gasta GPU, un sitio ajeno no debe poder dispararlo
                 if not self.doll:
                     return self._responder(404, {"error": "el panel arrancó sin Doll (`--doll`)"})
@@ -364,9 +318,9 @@ def configurar(logs: str | None = None, bandeja: str | None = None, inspo: str |
     _Panel.logs = Path(logs).expanduser() if logs else None
     _Panel.bandeja = Path(bandeja).expanduser() if bandeja else None
     _Panel.carpetas = {f: notas.Carpeta(Path(r).expanduser(), f) for f, r in (("inspo", inspo), ("bandeja", bandeja)) if r}
-    _Panel.web = _estaticos()
-    _Panel.maquina = agente.cargar()
-    _Panel.csp = _csp(_Panel.maquina.agentes)
+    _Panel.web = agente.estaticos(WEB)
+    _Panel.cfg = agente.cargar()
+    _Panel.csp = agente.csp(_Panel.cfg.agentes.values())
     agente.muestrear()  # las gráficas de la hoja "Máquinas" ya traen historia al abrirla
 
 
@@ -379,7 +333,7 @@ class _Servidor(ThreadingHTTPServer):
 def servir(puerto: int = PUERTO, logs: str | None = None, bandeja: str | None = None, inspo: str | None = None,
            doll_python: str | None = None) -> None:
     configurar(logs, bandeja, inspo, doll_python)
-    agente.vigilar(_Panel.maquina)  # los avisos de los procesos de esta máquina (las demás los dan sus agentes)
+    agente.vigilar(_Panel.cfg)  # los avisos de los procesos de esta máquina (las demás los dan sus agentes)
     # Leer y plegar ~450 notas tarda unos segundos: se hace al arrancar, no en la primera búsqueda
     threading.Thread(target=lambda: [c.notas() for c in _Panel.carpetas.values()], daemon=True).start()
     _Panel.usuarios = {u.strip() for u in os.environ.get("BAKERS_PANEL_USUARIOS", "").split(",") if u.strip()}
