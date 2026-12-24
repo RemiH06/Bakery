@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<!-- Colores del tema forge de iroFactory (MIT, © 2026 RemLam). Fuente Azeret Mono (OFL, ver fuentes/). -->
+<html lang="es-MX">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bakery: Raspberry Pi 5 y modelos locales en casa</title>
+<meta name="description" content="Infraestructura propia para hostear proyectos y correr modelos de lenguaje locales: Raspberry Pi 5, un nodo con GPU, Tailscale y Cloudflare Tunnel. Código abierto, AGPL-3.0.">
+<link rel="canonical" href="https://bakery.remlam.dev/">
+<link rel="icon" type="image/svg+xml" href="pay.svg">
+<meta name="theme-color" content="#0E0A06">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://bakery.remlam.dev/">
+<meta property="og:title" content="Bakery">
+<meta property="og:description" content="Infraestructura propia para hostear proyectos y correr modelos de lenguaje locales.">
+<meta property="og:locale" content="es_MX">
+<link rel="stylesheet" href="bakery.css">
+</head>
+<body>
+<a class="saltar" href="#contenido">Ir al contenido</a>
+<header class="portada">
+  <img src="pay.svg" width="112" height="112" alt="">
+  <div>
+    <h1>Bakery</h1>
+    <p class="entrada">La infraestructura propia donde se hostean y corren mis proyectos: una Raspberry Pi 5 siempre encendida y un nodo con GPU que sirve modelos de lenguaje locales.</p>
+    <p class="botones"><a class="boton primario" href="https://github.com/RemiH06/Bakery">Ver el código</a> <a class="boton" href="https://github.com/RemiH06/Bakery#instalación">Instalación</a></p>
+  </div>
+</header>
+
+<main id="contenido">
+  <section aria-labelledby="corre">
+    <h2 id="corre">Lo que corre aquí</h2>
+    <ul class="salidas">
+      <li><a href="https://mapo.remlam.dev">Mapo</a><span>Datos abiertos de México</span></li>
+      <li><a href="https://linneo.remlam.dev">LinNeo</a><span>Grafo de biodiversidad</span></li>
+    </ul>
+  </section>
+
+  <section aria-labelledby="armado">
+    <h2 id="armado">Cómo está armado</h2>
+    <p>Nada abre puertos en el router. Cada servicio escucha solo en su propia máquina hasta que algo lo publica a propósito.</p>
+    <div class="rutas">
+      <div>
+        <h3>Lo privado</h3>
+        <ol>
+          <li>Laptop o teléfono</li>
+          <li>Tailscale</li>
+          <li>Nodo con GPU y Raspberry Pi</li>
+        </ol>
+      </div>
+      <div>
+        <h3>Lo público</h3>
+        <ol>
+          <li>Visitante</li>
+          <li>Cloudflare</li>
+          <li>Túnel saliente</li>
+          <li>Solo los sitios declarados</li>
+        </ol>
+      </div>
+    </div>
+  </section>
+
+  <section aria-labelledby="bakers">
+    <h2 id="bakers">Los Bakers</h2>
+    <p>Son modelos locales que leen material voluminoso (logs, documentos, videos cortos) en lugar de Claude y devuelven un JSON corto y validado. Claude Code orquesta y paga solo por el pedido y la respuesta.</p>
+    <p>Un Baker no tiene herramientas ni bucle: una instrucción escondida en un archivo no puede escribir, borrar ni salir a la red.</p>
+  </section>
+
+  <section aria-labelledby="hace">
+    <h2 id="hace">Qué hace</h2>
+    <dl>
+      <div><dt>Marchas por VRAM</dt><dd>Un vigilante elige qué modelo atiende según la memoria libre de la GPU.</dd></div>
+      <div><dt>Visión y transcripción</dt><dd>Convierte reels, carruseles y videos de hasta 10 minutos en notas.</dd></div>
+      <div><dt>Panel de control</dt><dd>Máquinas, procesos, despliegues y cola de trabajo, desde la laptop o el teléfono.</dd></div>
+      <div><dt>Despliegue continuo</dt><dd>Cada máquina jala los cambios de sus proyectos; los delicados esperan visto bueno.</dd></div>
+      <div><dt>Avisos</dt><dd>Una notificación si un proceso falla, deja de correr o una máquina se queda sin conexión.</dd></div>
+      <div><dt>Arranque en frío</dt><dd>Tras un apagón, los servicios vuelven solos.</dd></div>
+    </dl>
+  </section>
+
+  <section aria-labelledby="antes">
+    <h2 id="antes">Antes de clonarlo</h2>
+    <ul class="limites">
+      <li>Está hecho a la medida de mis máquinas: los scripts asumen Windows en el nodo de GPU y Debian en las Pi.</li>
+      <li>Los modelos no vienen en el repositorio; se descargan aparte.</li>
+      <li>Cloudflare termina el TLS y ve el tráfico de lo publicado: por ahí solo pasa lo que de todos modos es público.</li>
+    </ul>
+  </section>
+</main>
+
+<footer>
+  <p>© 2026 RemLam (<a href="https://github.com/RemiH06">@RemiH06</a>). Código bajo <a href="https://github.com/RemiH06/Bakery/blob/main/LICENSE">AGPL-3.0</a>.</p>
+  <p id="privacidad">Privacidad: esta página no usa cookies, analítica ni recursos de terceros. La sirve GitHub Pages, que <a href="https://docs.github.com/es/pages/getting-started-with-github-pages/what-is-github-pages#data-collection">registra la IP de cada visita</a> por seguridad.</p>
+</footer>
+</body>
+</html>
