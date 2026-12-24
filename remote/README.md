@@ -92,6 +92,10 @@ El CI de cada proyecto (GitHub Actions, sin secretos ni runner propio) adelanta 
 - **Estado y log:** `cd.sh` los deja en `LATIDOS/cd/PROYECTO.json` (con `agente.py despliegue`) y `LATIDOS/cd/PROYECTO.log`, para que el agente los lea aunque `cd.sh` corra en el WSL. El log se recorta solo pasados 512 KB.
 - **En vivo:** el agente abre `/api/eventos` (Server-Sent Events, hasta 8 pestañas a la vez): avisa al panel cuando cambia un latido o un despliegue, y con `?log=PROYECTO` manda el log renglón por renglón.
 
+### Una máquina entera sin conexión
+
+Cada agente puede vigilar a otras con `vigila = ["<nombre en el tailnet>"]` en su configuración: cada 5 min lee `tailscale status` y avisa si una lleva 10 min sin conexión, y otra vez cuando regresa. No pide permisos ni puertos entre máquinas. Si quien no tiene red es la propia máquina, no avisa de nadie. Límite: ntfy vive en `frambuesa-yi`, así que si cae ella, el aviso de Pixilate sale cuando ntfy vuelva a responder.
+
 ## 5. Avisos con ntfy (frambuesa-yi)
 
 Notificaciones al teléfono para los proyectos que corren en la Pi. Un tema por proyecto:

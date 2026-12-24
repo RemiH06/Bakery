@@ -24,6 +24,7 @@ Configuración (TOML, fuera del repo: trae nombres del tailnet), en `~/.bakers/a
     servicios = ["adguardhome"]       # Linux: unidades que se muestran; Windows: filtro (vacío = todas las bakery-*)
     acciones = ["adguardhome"]
     ntfy = "/etc/bakery-agente.ntfy"  # opcional: NTFY_URL y NTFY_TOKEN del tema `bakery` (ntfy-setup.sh)
+    vigila = ["pixilate2"]            # nombres en el tailnet de otras máquinas: avisa si una se queda sin conexión
     [ordenes]
     despertar-pixilate = ["/usr/local/bin/wake-pixilate"]
     [proyecto]                        # patrones de fnmatch; lo que no casa con ninguno es de Bakery
@@ -103,6 +104,7 @@ class Config:
     usa: tuple[tuple[str, tuple[str, ...]], ...] = ()  # (patrón, dependencias), en el orden del archivo
     tuneles: tuple[str, ...] = ()  # métricas de cada cloudflared de esta máquina, p. ej. http://127.0.0.1:20241
     puertos: dict[int, tuple[str, str]] = field(default_factory=dict)  # puerto local -> (proyecto, servicio)
+    vigila: tuple[str, ...] = ()  # otras máquinas del tailnet, por su nombre de MagicDNS
 
 
 def _comandos(datos: dict, seccion: str, ruta: Path) -> dict[str, tuple[str, ...]]:
@@ -164,7 +166,7 @@ def cargar(ruta: Path | None = None) -> Config:
     nombre = datos.get("nombre") or socket.gethostname().lower()
     return Config(nombre, lista("usuarios"), lista("origenes"), servicios, acciones, ordenes, agentes, tuple(proyectos),
                   Path(ntfy).expanduser() if ntfy else None, despliegues=_comandos(datos, "despliegues", ruta), usa=tuple(usa),
-                  tuneles=tuneles, puertos=puertos)
+                  tuneles=tuneles, puertos=puertos, vigila=tuple(x.lower() for x in lista("vigila", NOMBRE)))
 
 
 def _correr(argv: list[str], timeout: int = 30) -> str:
@@ -790,14 +792,64 @@ def revisar(cfg: Config, ahora: float | None = None) -> list[str]:
     return enviados
 
 
+CAIDA = 600  # s sin conexión antes de avisar: un reinicio no es una caída
+_sin_conexion: dict[str, float] = {}  # máquina -> desde cuándo se ve así
+
+
+def _en_linea() -> dict[str, bool] | None:
+    """Máquinas del tailnet y si están conectadas; None si la que no tiene conexión es esta."""
+    d = json.loads(_correr(["tailscale", "status", "--json"], 15))
+    if not (d.get("Self") or {}).get("Online"):
+        return None
+    return {p["DNSName"].split(".", 1)[0].lower(): bool(p.get("Online")) for p in (d.get("Peer") or {}).values() if p.get("DNSName")}
+
+
+def revisar_maquinas(cfg: Config, ahora: float | None = None) -> list[str]:
+    """Avisa si una de `vigila` lleva CAIDA s sin conexión, y cuando regresa. Si el aviso no sale (ntfy vive en una
+    de las Pi: si es ella la que cae, no hay por dónde), se intenta otra vez en cada revisión."""
+    ahora = time.time() if ahora is None else ahora
+    if not cfg.vigila or (linea := _en_linea()) is None:
+        return []
+    enviados = []
+    for m in cfg.vigila:
+        clave = f"maquina.{m}"
+        if not linea.get(m):  # la que ya no aparece en el tailnet cuenta como caída
+            desde = _sin_conexion.setdefault(m, ahora)
+            if ahora - desde < CAIDA or clave in _avisados:
+                continue
+            titulo, mensaje, extra = f"Bakery: {m} está sin conexión", f"desde las {_hora(desde)}, vista por {cfg.nombre}", ()
+        elif m in _sin_conexion:
+            desde = _sin_conexion[m]
+            if ahora - desde < CAIDA:
+                del _sin_conexion[m]
+                continue
+            titulo, extra = f"Bakery: {m} volvió", ("default", "white_check_mark")
+            mensaje = f"estuvo sin conexión de las {_hora(desde)} a las {_hora(ahora)}, vista por {cfg.nombre}"
+        else:
+            continue
+        if avisar(cfg, titulo, mensaje, *extra) or not cfg.ntfy:
+            enviados.append(titulo)
+            if linea.get(m):
+                del _sin_conexion[m]
+                _avisados.pop(clave, None)
+            else:
+                _avisados[clave] = "sin conexión"
+    return enviados
+
+
+def _hora(t: float) -> str:
+    return f"{datetime.fromtimestamp(t):%H:%M del %Y-%m-%d}"
+
+
 def vigilar(cfg: Config) -> None:
-    """Revisa los latidos cada CADA_REVISION s en un hilo aparte (agente suelto y panel)."""
+    """Revisa los latidos y las máquinas vecinas cada CADA_REVISION s en un hilo aparte (agente suelto y panel)."""
     def vuelta():
         while True:
-            try:
-                revisar(cfg)
-            except Exception as e:  # una revisión rota no debe tumbar al agente: se reporta y se sigue
-                print(f"[aviso] revisión fallida: {type(e).__name__}: {e}", file=sys.stderr, flush=True)
+            for f in (revisar, revisar_maquinas):
+                try:
+                    f(cfg)
+                except Exception as e:  # una revisión rota no debe tumbar al agente: se reporta y se sigue
+                    print(f"[aviso] revisión fallida: {type(e).__name__}: {e}", file=sys.stderr, flush=True)
             time.sleep(CADA_REVISION)
     threading.Thread(target=vuelta, daemon=True, name="vigilar").start()
 

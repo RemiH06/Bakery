@@ -534,3 +534,35 @@ def test_enlaces_en_vivo(tmp_path, monkeypatch):
     monkeypatch.setattr(agente, "_correr", lambda *a, **k: (_ for _ in ()).throw(agente.AgenteError("no hay tailscale", 502)))
     res = agente.enlaces(agente.Config("pc", tuneles=("http://127.0.0.1:9",)))
     assert res["enlaces"] == [] and len(res["errores"]) == 2
+
+
+def test_aviso_de_maquina_sin_conexion(monkeypatch):
+    monkeypatch.setattr(agente, "_avisados", {})
+    monkeypatch.setattr(agente, "_sin_conexion", {})
+    sale, linea, enviados = [True], {"pixi": True}, []
+    monkeypatch.setattr(agente, "_en_linea", lambda: linea)
+    monkeypatch.setattr(agente, "avisar", lambda cfg, titulo, *a, **k: enviados.append(titulo) or sale[0])
+    cfg = agente.Config("fresa", vigila=("pixi",), ntfy=agente.Path("x"))
+    assert agente.revisar_maquinas(cfg, 1000) == []
+    linea["pixi"] = False
+    assert agente.revisar_maquinas(cfg, 1300) == []
+    linea["pixi"] = True  # un reinicio corto no avisa
+    assert agente.revisar_maquinas(cfg, 1600) == []
+    linea.clear()  # fuera del tailnet cuenta igual
+    assert agente.revisar_maquinas(cfg, 2000) == []
+    sale[0] = False  # ntfy no responde: se vuelve a intentar
+    assert agente.revisar_maquinas(cfg, 2600) == [] and len(enviados) == 1
+    sale[0] = True
+    assert agente.revisar_maquinas(cfg, 2900) == ["Bakery: pixi está sin conexión"]
+    assert agente.revisar_maquinas(cfg, 3200) == []  # una sola vez
+    linea["pixi"] = True
+    assert agente.revisar_maquinas(cfg, 3500) == ["Bakery: pixi volvió"]
+    assert agente.revisar_maquinas(cfg, 3800) == []
+
+
+def test_en_linea_lee_tailscale(monkeypatch):
+    estado = {"Self": {"Online": True}, "Peer": {"k": {"DNSName": "Pixi.red.ts.net.", "Online": True}, "j": {"DNSName": "tel.red.ts.net."}}}
+    monkeypatch.setattr(agente, "_correr", lambda *a: json.dumps(estado))
+    assert agente._en_linea() == {"pixi": True, "tel": False}
+    estado["Self"]["Online"] = False  # la que está sin red es esta: no se juzga a nadie
+    assert agente._en_linea() is None
