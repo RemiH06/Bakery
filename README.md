@@ -1,4 +1,4 @@
-![Made with Python](https://forthebadge.com/images/badges/made-with-python.svg)
+![Made with Python](https://raw.githubusercontent.com/RemiH06/ReadMyWidgets/main/badges/made-with-python.svg)
 ![PowerShell](https://img.shields.io/badge/-PowerShell-5391FE?style=for-the-badge&logoColor=white)
 ![Bash](https://img.shields.io/badge/-Bash-4EAA25?style=for-the-badge&logo=gnubash&logoColor=white)
 ![Docker](https://img.shields.io/badge/-Docker-2496ED?style=for-the-badge&logo=docker&logoColor=white)
@@ -6,7 +6,7 @@
 ![Cloudflare](https://img.shields.io/badge/-Cloudflare-F38020?style=for-the-badge&logo=cloudflare&logoColor=white)
 ![Debian](https://img.shields.io/badge/-Debian-A81D33?style=for-the-badge&logo=debian&logoColor=white)
 ![Kotlin](https://img.shields.io/badge/-Kotlin-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white)
-![Built with Love](https://forthebadge.com/images/badges/built-with-love.svg)
+![Built with Love](https://raw.githubusercontent.com/RemiH06/ReadMyWidgets/main/badges/built-with-love.svg)
 
 ```ascii
 ██████╗  █████╗ ██╗  ██╗███████╗██████╗ ██╗   ██╗

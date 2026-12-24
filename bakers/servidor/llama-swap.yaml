@@ -127,12 +127,14 @@ models:
 
   # Baker `reel`: transcribe y ve. No pasan por las marchas (el gateway se niega en `ninguna`).
   # large-v3-turbo q8_0, ~1.5 GB de VRAM. Las rutas imitan /v1/audio/transcriptions de OpenAI.
+  # `--dtw` da a cada ficha un `t_dtw` alineado con la atención (subtítulos a ~100 ms de la voz);
+  # pide `-nfa` porque con flash attention whisper.cpp no expone los pesos de atención.
   "whisper":
     name: "whisper.cpp large-v3-turbo q8_0"
     proxy: "http://127.0.0.1:${PORT}"
     checkEndpoint: /v1/audio/transcriptions/
     cmd: |
-      ${whisper} --host 127.0.0.1 --port ${PORT} -l auto
+      ${whisper} --host 127.0.0.1 --port ${PORT} -l auto -nfa --dtw large.v3.turbo
       -m models/ggml-large-v3-turbo-q8_0.bin --request-path /v1/audio/transcriptions --inference-path ""
     ttl: 600
 
