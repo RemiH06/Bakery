@@ -1,0 +1,33 @@
+#!/bin/sh
+# Receptor de los respaldos de respaldo.sh: comando forzado de una llave SSH, con el proyecto y cuántos guarda puestos
+# en authorized_keys (respaldo-setup.sh receptor). El emisor solo elige el contenido y su sha256, que llega en
+# SSH_ORIGINAL_COMMAND: si la conexión se corta, el archivo truncado no se guarda ni desplaza a uno bueno.
+# Uso (solo desde authorized_keys): recibir-respaldo PROYECTO GUARDAR
+set -eu
+proyecto="${1:?}" guardar="${2:?}"
+case "$proyecto$guardar" in *[!a-z0-9_-]*) exit 64 ;; esac
+esperado="${SSH_ORIGINAL_COMMAND:-}"
+case "$esperado" in *[!0-9a-f]*|"") echo "falta el sha256 esperado" >&2; exit 1 ;; esac
+[ "${#esperado}" -eq 64 ] || { echo "falta el sha256 esperado" >&2; exit 1; }
+dir="/srv/respaldos/$proyecto"
+tope=6442450944       # 6 GiB por respaldo
+libre_min=20971520    # KiB: 20 GiB que se quedan libres en el disco
+umask 077
+find "$dir" -name '*.tmp' -mmin +120 -delete
+libre=$(df -Pk "$dir" | awk 'NR == 2 { print $4 }')
+max=$(( (libre - libre_min) * 1024 ))
+[ "$max" -gt 0 ] || { echo "sin espacio en el destino" >&2; exit 1; }
+[ "$max" -lt "$tope" ] || max=$tope
+f="$dir/$proyecto-$(date +%Y%m%d-%H%M%S)"
+t="$f.$$.tmp"
+trap 'rm -f -- "${t:?}"' EXIT
+trap 'exit 1' HUP INT TERM PIPE
+head -c "$((max + 1))" > "$t"
+[ "$(stat -c %s "$t")" -le "$max" ] || { echo "no cabe en el destino" >&2; exit 1; }
+sha=$(sha256sum "$t" | cut -d' ' -f1)
+[ "$sha" = "$esperado" ] || { echo "llegó incompleto" >&2; exit 1; }
+mv "$t" "$f"
+ls -1 "$dir" | grep -E "^$proyecto-[0-9]{8}-[0-9]{6}$" | sort -r | tail -n "+$((guardar + 1))" | while read -r viejo; do
+  rm -f -- "${dir:?}/${viejo:?}"
+done
+echo "$sha"

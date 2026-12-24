@@ -100,6 +100,20 @@ El CI de cada proyecto (GitHub Actions, sin secretos ni runner propio) adelanta 
 - **Estado y log:** `cd.sh` los deja en `LATIDOS/cd/PROYECTO.json` (con `agente.py despliegue`) y `LATIDOS/cd/PROYECTO.log`, para que el agente los lea aunque `cd.sh` corra en el WSL. El log se recorta solo pasados 512 KB.
 - **En vivo:** el agente abre `/api/eventos` (Server-Sent Events, hasta 8 pestañas a la vez): avisa al panel cuando cambia un latido o un despliegue, y con `?log=PROYECTO` manda el log renglón por renglón.
 
+### Respaldos con copia en otra máquina
+
+`remote/debian/respaldo.sh PROYECTO` vuelca, verifica, manda la copia por SSH y deja el latido `PROYECTO.respaldo`: si falla o deja de correr, llega el aviso. Qué se vuelca va en `~/.config/bakery-cd/PROYECTO.respaldo` (`VOLCAR`, `VERIFICAR`, `CADA`; ver la cabecera del script), así que sirve para cualquier base que sepa escribir su respaldo en la salida estándar.
+
+```bash
+./respaldo-setup.sh emisor PROYECTO HOST '45 4 * * *'              # donde corre el proyecto; imprime la llave pública
+sudo ./respaldo-setup.sh receptor PROYECTO 7 'ssh-ed25519 AAAA...'  # donde queda la copia; 7 = cuántas guarda
+```
+
+- Una llave por proyecto, que en el destino solo puede correr `recibir-respaldo` para ese proyecto: no abre terminal, ni lee, ni borra. El sha256 se manda antes que el archivo, así que una conexión cortada no desplaza a una copia buena.
+- El destino rechaza lo que lo dejaría con menos de 20 GB libres. Lo que no cambió no se vuelve a mandar.
+- La copia no va cifrada: queda en `/srv/respaldos/PROYECTO`, legible solo para el usuario `respaldos` y root.
+- Restaurar: `sudo cat /srv/respaldos/PROYECTO/<la más nueva>` hacia el `pg_restore` (o lo que use el proyecto). Un respaldo sin restaurar una vez no cuenta.
+
 ### Una máquina entera sin conexión
 
 Cada agente puede vigilar a otras con `vigila = ["<nombre en el tailnet>"]` en su configuración: cada 5 min lee `tailscale status` y avisa si una lleva 10 min sin conexión, y otra vez cuando regresa. No pide permisos ni puertos entre máquinas. Si quien no tiene red es la propia máquina, no avisa de nadie. Límite: ntfy vive en `frambuesa-yi`, así que si cae ella, el aviso de Pixilate sale cuando ntfy vuelva a responder.

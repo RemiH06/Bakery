@@ -1,3 +1,4 @@
 *.sh text eol=lf
 Makefile text eol=lf
 *.service text eol=lf
+remote/debian/recibir-respaldo text eol=lf
