@@ -1137,8 +1137,9 @@ class Base(BaseHTTPRequestHandler):
         if not (x := self.web.get(nombre)):
             self._responder(404, {"error": "no existe"})
             return True
-        # Las fuentes no cambian; el resto se revalida en cada carga para que un `git pull` se vea de inmediato
-        cache = "public, max-age=604800, immutable" if nombre.startswith("fuentes/") else "no-cache"
+        # Las fuentes y las librerías (con su versión en la ruta) no cambian; el resto se revalida en cada carga para
+        # que un `git pull` se vea de inmediato
+        cache = "public, max-age=604800, immutable" if nombre.startswith(("fuentes/", "vendor/")) else "no-cache"
         self._responder(200, x.read_bytes(), TIPOS[Path(nombre).suffix], cache)
         return True
 

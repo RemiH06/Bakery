@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#140A0E">
+<meta name="robots" content="noindex, nofollow">
+<title>Ciudad · Bakery</title>
+<link rel="icon" href="/web/pay.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/web/panel.css">
+<link rel="stylesheet" href="/web/ciudad.css">
+<script type="module" src="/web/js/ciudad/ciudad.js"></script>
+</head>
+<body class="ciudad">
+<header>
+  <h1>Ciudad Bakery</h1>
+  <a href="/">Volver al panel</a>
+</header>
+<canvas id="maqueta" aria-hidden="true"></canvas>
+<main>
+  <p id="aviso" class="error" role="status"></p>
+  <div id="ficha"><p class="tenue">Preguntando a las máquinas…</p></div>
+  <label for="proceso">Otro monito</label>
+  <select id="proceso"></select>
+  <p id="voz" class="sr-only" role="status"></p>
+</main>
+<noscript><p class="aviso">La ciudad necesita JavaScript.</p></noscript>
+</body>
+</html>

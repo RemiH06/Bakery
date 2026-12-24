@@ -78,6 +78,10 @@ def test_pagina_y_archivos_solo_de_la_lista_blanca(url):
     assert r.status_code == 200 and r.headers["content-type"].startswith("text/css")
     assert "script-src 'self';" in r.headers["content-security-policy"]  # sin 'unsafe-inline'
     assert httpx.get(f"{url}/web/fuentes/inter-400-normal.woff2", headers=YO).headers["content-type"] == "font/woff2"
+    r = httpx.get(f"{url}/web/ciudad.html", headers=YO)
+    assert r.status_code == 200 and r.headers["cache-control"] == "no-cache"
+    r = httpx.get(f"{url}/web/vendor/three-r186/three.module.min.js", headers=YO)  # 742 KB: una vez por navegador
+    assert r.status_code == 200 and "immutable" in r.headers["cache-control"]
     for raro in ("/web/../panel.py", "/web/%2e%2e/panel.py", "/web/js/../../cola.py", "/web//etc/hosts", "/panel.py"):
         assert httpx.get(f"{url}{raro}", headers=YO).status_code == 404, raro
 
