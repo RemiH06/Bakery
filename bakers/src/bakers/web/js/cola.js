@@ -107,7 +107,7 @@ export function crear(raiz, refrescar) {
   function pintarControles(d) {
     const nombres = { bajar: "descargas", analizar: "análisis" };
     poner(controles, ...Object.entries(nombres).flatMap(([tarea, n]) => {
-      const desde = d.resumen.pausadas[tarea];
+      const desde = (d.resumen.pausadas || {})[tarea];  // un panel sin reiniciar tras el pull todavía no lo manda
       return [el("button", { type: "button", class: "boton", onclick: async (ev) => {
         ev.currentTarget.disabled = true;
         try { await api("/api/pausa", { tarea, pausar: !desde }); }
