@@ -22,6 +22,8 @@ UNA_LLAMADA: dict[str, type[BaseModel]] = {"resumen": Resumen, "ficha": Ficha, "
                                           "reformulacion": Reformulacion, "dictamen": Dictamen}
 
 BAKERS: dict[str, dict] = tomllib.loads(files("bakers").joinpath("bakers.toml").read_text("utf-8"))
+# Fija el perfil (`firefox:<carpeta>`) en la máquina: con dos, yt-dlp toma el último abierto y la cola usaría esa sesión
+BAKERS["reel"]["navegador"] = os.environ.get("BAKERS_NAVEGADOR") or BAKERS["reel"]["navegador"]
 LOG = Path.home() / ".bakers" / "log.jsonl"
 # Filtro barato antes de mandar nada; el límite real lo pone llama-server (32k tokens) y su error se traduce abajo.
 # Texto normal da ~3.5 caracteres por token, pero un lockfile con hashes da ~1.5 (medido el 2026-10-27).
