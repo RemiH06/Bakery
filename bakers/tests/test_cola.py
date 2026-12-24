@@ -1,4 +1,5 @@
 import time
+from collections import Counter
 from contextlib import nullcontext
 from datetime import datetime, timedelta, timezone
 from itertools import chain, repeat
@@ -161,6 +162,18 @@ def test_tope_espera_al_dia_siguiente(monkeypatch, reloj, tmp_path):
     cola.agregar(_enlaces(tmp_path, "https://www.instagram.com/reel/AAA/", "https://www.instagram.com/reel/BBB/"))
     cola.bajar(tope=1)
     assert ahora[0].date().isoformat() == "2026-10-29" and ahora[0].hour == cola.HORAS.start
+
+
+def test_el_tope_se_sortea_cada_dia(monkeypatch, reloj, tmp_path):
+    monkeypatch.setattr(cola, "REVISAR", 10**6)
+    monkeypatch.setattr(cola, "ENTRE", (60, 60))
+    sorteos = iter([15, 19, 17])
+    monkeypatch.setattr(cola.random, "randint", lambda *_: next(sorteos))
+    _descargas(monkeypatch, tmp_path, {})
+    cola.agregar(_enlaces(tmp_path, *(f"https://www.instagram.com/reel/R{n:02}/" for n in range(40))))
+    cola.bajar()
+    por_dia = Counter(i["descargado"][:10] for i in cola._leer()["items"].values())
+    assert list(por_dia.values()) == [15, 19, 6] and cola.estado()["tope"] == 17
 
 
 def test_un_solo_bajar_a_la_vez(reloj):
@@ -462,7 +475,7 @@ def test_fechas_y_atraso(monkeypatch, reloj, tmp_path):
     ahora, _ = reloj
     _descargas(monkeypatch, tmp_path, {})
     cola.agregar(_enlaces(tmp_path, "https://www.instagram.com/reel/AAA/"))
-    assert cola.estado()["atraso"] == {"real": None, "previsto": round(1 / cola.TOPE, 1), "nuevos": 1}
+    assert cola.estado()["atraso"] == {"real": None, "previsto": round(1 / (sum(cola.TOPE) / 2), 1), "nuevos": 1}
     ahora[0] += timedelta(days=3)
     cola.bajar()
     i = cola._leer()["items"]["AAA"]

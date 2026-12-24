@@ -22,7 +22,7 @@ def main() -> None:
     cs = cl.add_subparsers(dest="accion", required=True)
     cs.add_parser("agregar", help="enlaces de un archivo, uno por renglón").add_argument("archivo")
     cs.add_parser("bajar", help="solo descarga, días seguidos").add_argument(
-        "--tope", type=int, default=cola.TOPE, help=f"descargas por día (por defecto {cola.TOPE})")
+        "--tope", type=int, help=f"descargas por día (por defecto, una al azar entre {cola.TOPE[0]} y {cola.TOPE[1]} cada día)")
     ca = cs.add_parser("analizar", help="`reel` sobre lo ya bajado y clase a cada pieza, sin tocar Instagram")
     ca.add_argument("-d", "--destino", required=True, help="carpeta de notas (con la nota de clases)")
     ca.add_argument("--lote", type=int, default=cola.LOTE)

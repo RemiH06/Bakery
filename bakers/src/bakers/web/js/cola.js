@@ -79,15 +79,17 @@ export function crear(raiz, refrescar) {
   function pintarResumen(d) {
     const r = d.resumen, c = r.conteo;
     const enPausa = r.proximo && new Date(r.proximo) > new Date();
-    const pct = Math.min(100, Math.round(100 * r.bajados_hoy / d.tope));
+    // El tope se sortea al empezar el día; antes de eso solo se sabe el rango
+    const tope = d.tope ?? d.tope_rango[1], deTope = d.tope ?? `${d.tope_rango[0]} a ${d.tope_rango[1]}`;
+    const pct = Math.min(100, Math.round(100 * r.bajados_hoy / tope));
     const medidor = el("span", { class: "medidor", role: "img", "aria-label": `${pct} % del tope del día` }, el("span", {}));
     medidor.firstChild.style.width = `${pct}%`;
     const fallidos = c.fallido || 0;
     resumen.replaceChildren(
       // El panel no sabe todavía si la tarea `cola` corre (fase 3): solo dice si la cola tiene una pausa
       indicador("Instagram", enPausa ? "En pausa" : "Sin pausa",
-        enPausa ? `${r.motivo}; sigue ${hora(r.proximo)}` : "si la tarea corre, baja de 8:00 a 23:59 con 50 a 70 min entre una y otra"),
-      indicador("Bajadas hoy de Instagram", `${r.bajados_hoy} de ${d.tope}`, r.bajados_hoy >= d.tope ? "tope lleno: sigue mañana" : null, medidor),
+        enPausa ? `${r.motivo}; sigue ${hora(r.proximo)}` : "si la tarea corre, baja de 8:00 a 23:59 con 40 a 60 min entre una y otra"),
+      indicador("Bajadas hoy de Instagram", `${r.bajados_hoy} de ${deTope}`, r.bajados_hoy >= tope ? "tope lleno: sigue mañana" : null, medidor),
       indicador("Espera en Instagram", `${r.atraso.real ?? r.atraso.previsto} días`,
         `${r.atraso.real == null ? "estimada" : "en las últimas descargas"}; lo enviado ahora baja en unos ${r.atraso.previsto} (${r.atraso.nuevos} nuevos antes)`),
       indicador("Disco", `${d.libre_gb} GB libres`, `analizar pide ${d.min_libre} GB`),

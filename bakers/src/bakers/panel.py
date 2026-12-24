@@ -74,7 +74,8 @@ def datos(logs: Path | None = None) -> dict:
             errores.append(json.loads(x))
         except json.JSONDecodeError:
             continue
-    return {"resumen": cola.estado(), "tope": cola.TOPE, "marcha": marcha, "libre_gb": round(cola._libre_gb()),
+    resumen = cola.estado()
+    return {"resumen": resumen, "tope": resumen["tope"], "tope_rango": cola.TOPE, "marcha": marcha, "libre_gb": round(cola._libre_gb()),
             "min_libre": cola.MIN_LIBRE, "items": items, "errores": errores[::-1],
             "logs": {n: _cola_de(logs / f"{n}.log") for n in LOGS if (logs / f"{n}.log").is_file()} if logs else {}}
 
