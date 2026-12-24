@@ -26,6 +26,7 @@ def reloj(monkeypatch, tmp_path):
     monkeypatch.setattr(cola, "_ahora", lambda: ahora[0])
     monkeypatch.setattr(cola, "_libre_gb", lambda: 100.0)
     _redirige(monkeypatch, {})  # ninguna prueba sale a la red
+    monkeypatch.setattr(cola, "NTFY", tmp_path / "sin-ntfy")  # ni avisa al teléfono
 
     def dormir(t):
         dormidas.append((t - ahora[0]).total_seconds())
@@ -442,6 +443,45 @@ def test_los_viejos_que_fallan_no_cuentan_al_freno(monkeypatch, reloj, tmp_path)
     e = cola._leer()
     assert all(e["items"][v]["estado"] == "fallido" for v in viejos) and not e.get("bloqueos_seguidos")
     assert len(llamadas) == 6
+
+
+def test_cuenta_suspendida_detiene_sin_gastar_el_enlace(monkeypatch, reloj, tmp_path):
+    # 2026-12-23: yt-dlp no reconoce la página de suspensión y lo tomaba como enlace roto, a fallido al primer intento
+    monkeypatch.setattr(cola, "REVISAR", 10**6)
+    avisos = []
+    monkeypatch.setattr(cola, "_avisar", lambda *a: avisos.append(a))
+    suspendida = ("yt-dlp falló (1): ERROR: Unsupported URL: https://www.instagram.com/accounts/suspended/"
+                  "?next=https%3A%2F%2Fwww.instagram.com%2Fshare%2FAAA")
+    llamadas = _descargas(monkeypatch, tmp_path, {"AAA": [suspendida]})
+    cola.agregar(_enlaces(tmp_path, "https://www.instagram.com/reel/AAA/", "https://www.instagram.com/reel/BBB/"))
+    ahora, _ = reloj
+    empezo = ahora[0]
+    cola.bajar()
+    assert llamadas[0] == "AAA" and ahora[0] - empezo >= timedelta(days=cola.DETENIDA)
+    assert [a[0] for a in avisos] == ["Instagram suspendió la cuenta"] and avisos[0][2] == "urgent"
+    assert cola._leer()["items"]["AAA"]["intentos"] == 0  # ni fallido ni con strike
+
+
+def test_avisa_bloqueos_y_freno_pero_no_los_viejos(monkeypatch, reloj, tmp_path):
+    monkeypatch.setattr(cola, "REVISAR", 10**6)
+    avisos = []
+    monkeypatch.setattr(cola, "_avisar", lambda *a: avisos.append(a))
+    error = "yt-dlp falló (1): ERROR: [Instagram] HTTP Error 401: Unauthorized"
+    _descargas(monkeypatch, tmp_path, {c: [error] for c in ("V1", "AAA", "BBB")})
+    cola.agregar(_enlaces(tmp_path, *(f"https://www.instagram.com/reel/{c}/" for c in ("V1", "AAA", "BBB"))))
+    cola._cambiar(lambda e: e["items"]["V1"].update(intentos=1))  # viejo: no avisa ni cuenta
+    cola.bajar()
+    # El que llena el freno avisa solo de eso: un aviso por bloqueo
+    assert [a[0] for a in avisos] == ["Bloqueo de Instagram", f"Cola de reels detenida tras {cola.FRENO} bloqueos"]
+
+
+def test_avisa_si_bajar_se_cae(monkeypatch, reloj, tmp_path):
+    avisos = []
+    monkeypatch.setattr(cola, "_avisar", lambda *a: avisos.append(a))
+    monkeypatch.setattr(cola, "_bajar", lambda tope: 1 / 0)
+    with pytest.raises(ZeroDivisionError):
+        cola.bajar()
+    assert avisos and avisos[0][0] == "La cola de reels se cayó"
 
 
 def test_los_que_ya_fallaron_tienen_turno(monkeypatch, reloj, tmp_path):

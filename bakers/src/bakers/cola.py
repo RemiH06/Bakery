@@ -23,12 +23,14 @@ from pathlib import Path
 
 import httpx
 
-from . import clases, core, reel
+from . import agente, clases, core, reel
 from .core import BakerError
 
 COLA = Path.home() / ".bakers" / "cola"  # fuera del repo: son los enlaces de Remi
 ESTADO = COLA / "cola.json"
 ERRORES = COLA / "errores.jsonl"
+# Avisos al teléfono: el archivo de ntfy del agente de la máquina (NTFY_URL y NTFY_TOKEN, ver ntfy-setup.sh). Sin él, nada
+NTFY = Path(os.environ.get("BAKERS_NTFY") or Path.home() / ".bakers" / "agente.ntfy")
 TOPE = (15, 19)           # descargas por día, sorteadas cada día: un total fijo es otro patrón. Desde el 2026-12-24 con la cuenta nueva (10 el 23); con 24 fijas suspendieron la desechable anterior a los 18 días (2026-12-21); con 35 duró dos días (2026-12-06); con 100 (2026-11-11) y con 30 en ráfaga (2026-12-02) cerró la sesión
 HORAS = range(8, 24)      # solo baja de 8:00 a 23:59, como alguien despierto; con ENTRE caben ~19
 ENTRE = (2400, 3600)      # segundos entre descargas: el ritmo por hora es lo que delata; 19 llenan la ventana
@@ -58,6 +60,8 @@ _BLOQUEO = ("http error 400", "http error 401", "http error 403", "http error 42
             "redirect to home page",
             # YouTube y TikTok a una IP que pide demasiado
             "not a bot", "ip address is blocked")
+# Instagram manda a estas páginas en vez del reel (2026-12-23); yt-dlp dice "Unsupported URL", que parecería enlace roto
+_CUENTA = ("instagram.com/accounts/suspended", "instagram.com/accounts/disabled")
 _RED = ("getaddrinfo", "timed out", "errno 11001", "connection reset", "connection refused",
         "connection aborted", "network is unreachable", "no route to host")
 # Fallas de la infraestructura, no del reel: desatendido, contarlas vaciaría la cola a fallidos en dos pasadas
@@ -169,6 +173,8 @@ def pausar(tarea: str, si: bool = True) -> dict:
 
 def _tipo(error: str) -> str:
     bajo = error.lower()
+    if any(p in bajo for p in _CUENTA):
+        return "cuenta"
     if any(p in bajo for p in _RED):
         return "red"
     return "bloqueo" if any(p in bajo for p in _BLOQUEO) else "enlace"
@@ -306,8 +312,23 @@ def _anotar_error(clave: str, tipo: str, error: str) -> None:
                             "error": error[-500:]}, ensure_ascii=False) + "\n")
 
 
+def _avisar(titulo: str, mensaje: str, prioridad: str = "high") -> None:
+    if NTFY.is_file():
+        agente.avisar(agente.Config("cola", ntfy=NTFY), titulo, mensaje, prioridad, "rotating_light")
+
+
 def bajar(tope: int | None = None) -> dict:
-    """Solo descarga (sin modelos), hasta vaciar la cola. Corre días seguidos; matarlo es seguro."""
+    """Solo descarga (sin modelos), hasta vaciar la cola. Corre días seguidos; matarlo es seguro. Avisa por ntfy si
+    se detiene Instagram (cuenta suspendida, freno), de cada bloqueo que cuenta al freno y si `bajar` se cae."""
+    try:
+        return _bajar(tope)
+    except Exception as err:
+        if "corriendo" not in str(err):  # otro `bajar` ya tiene el candado: no se cayó nada
+            _avisar("La cola de reels se cayó", f"{type(err).__name__}: {err}"[-300:], "urgent")
+        raise
+
+
+def _bajar(tope: int | None) -> dict:
     navegador = core.BAKERS["reel"]["navegador"]
     dicho = None  # última espera anunciada: se revisa cada REVISAR s y no hace falta repetirla
     with _candado():
@@ -344,13 +365,20 @@ def bajar(tope: int | None = None) -> dict:
                 tipo = _tipo(texto)
                 _anotar_error(clave, tipo, texto)
 
+                aviso = []
+
                 def fallo(e: dict) -> None:
                     item = e["items"][clave]
                     if tipo == "red":
                         _pausa(e, RED, "sin red", sitio)
                         return
                     item["error"] = texto[-300:]
-                    if tipo == "bloqueo" and clave == e["reintento"]["clave"]:  # ver `_reintento`
+                    if tipo == "cuenta":  # no es culpa del enlace: sigue pendiente, sin gastar intento
+                        _pausa(e, DETENIDA * 86400, "Instagram suspendió o deshabilitó la cuenta: revisar el Firefox, "
+                               "otra cuenta y `baker cola reanudar`")
+                        aviso[:] = ["Instagram suspendió la cuenta", "La cola de reels se detuvo. Revisar la cuenta en "
+                                    "el Firefox de Pixilate y, con otra, `baker cola reanudar`.", "urgent"]
+                    elif tipo == "bloqueo" and clave == e["reintento"]["clave"]:  # ver `_reintento`
                         item["intentos"] += 1
                         _pausa(e, random.uniform(*entre), "entre descargas", sitio)
                     elif tipo == "bloqueo":
@@ -359,9 +387,14 @@ def bajar(tope: int | None = None) -> dict:
                         _pausa(e, random.uniform(*BLOQUEO), "bloqueo" if sitio else "Instagram", sitio)
                         if not sitio and not viejo:
                             e["bloqueos_seguidos"] = e.get("bloqueos_seguidos", 0) + 1
-                        if not sitio and e.get("bloqueos_seguidos", 0) >= FRENO:
+                        if not sitio and not viejo:
+                            aviso[:] = ["Bloqueo de Instagram", f"{texto[-160:]}\nLa cola sigue {e['pausa_hasta'][11:16]}"
+                                        f" ({e['bloqueos_seguidos']} de {FRENO} para detenerse).", "default"]
+                        if not sitio and not viejo and e.get("bloqueos_seguidos", 0) >= FRENO:
                             _pausa(e, DETENIDA * 86400, f"detenida tras {FRENO} bloqueos seguidos (¿sesión cerrada?): "
                                    "revisar el Firefox y `baker cola reanudar`")
+                            aviso[:] = [f"Cola de reels detenida tras {FRENO} bloqueos", "¿Sesión cerrada? Revisar "
+                                        "el Firefox de Pixilate y `baker cola reanudar`.", "high"]
                     else:  # un enlace roto también fue una petición al sitio
                         _pausa(e, random.uniform(*entre), "entre descargas", sitio)
                     if tipo == "enlace" or item["intentos"] >= STRIKES:
@@ -369,6 +402,8 @@ def bajar(tope: int | None = None) -> dict:
 
                 e = _cambiar(fallo)
                 print(f"[cola] {tipo} en {clave}: {texto[-200:]}", flush=True)
+                if aviso:  # fuera del candado de `cola.json`: ntfy puede tardar
+                    _avisar(*aviso)
                 continue
 
             def listo(e: dict) -> None:
