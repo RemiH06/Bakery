@@ -210,6 +210,20 @@ def test_resumen_log_agrupa_y_no_cuenta_fallos_en_tiempos(monkeypatch, tmp_path)
     assert [f["llamadas"] for f in core.resumen_log("2026-10-28")] == [2, 1]
 
 
+def test_pedido_es_lo_mismo_que_manda_bake(llama, tmp_path):
+    """Doll arma con `pedido` y Wicker lo manda: si se separa de `bake`, lo medido directo ya no vale por Wicker."""
+    cola, recibidos = llama
+    cola.append({"citas": ["x"], "no_encontrado": False, "respuesta": "ok"})
+    archivo = tmp_path / "fragmentos.md"
+    archivo.write_text("[Fragmento 1] x", encoding="utf-8")
+
+    core.bake("doll", "Pregunta: ¿qué?", [str(archivo)])
+    armado = core.pedido("doll", "Pregunta: ¿qué?", [(archivo, "[Fragmento 1] x")])
+
+    assert recibidos == [armado]
+    assert len(log(tmp_path)) == 1  # armar no cuenta como llamada
+
+
 def test_esquema_de_doll_trae_citas():
     assert core.UNA_LLAMADA[core.BAKERS["doll"]["esquema"]].model_fields.keys() == {"citas", "no_encontrado", "respuesta"}
 

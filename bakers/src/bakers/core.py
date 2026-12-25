@@ -103,8 +103,7 @@ def _tope(mensaje: str) -> str:
     return mensaje
 
 
-def _llamar(c: httpx.Client, cfg: dict, mensaje: str | list[dict], esquema: type[BaseModel], uso: dict,
-            revisar: Callable[[BaseModel], None] = lambda _: None, historial: list[dict] = ()) -> BaseModel:
+def _cuerpo(cfg: dict, mensaje: str | list[dict], esquema: type[BaseModel], historial: list[dict] = ()) -> dict:
     """`mensaje` es texto o, para un modelo con visión, la lista de partes (texto e imágenes) de OpenAI.
     `historial` son los turnos previos (`role` y `content`) de un Baker multi-turno, entre sistema y mensaje."""
     cuerpo = {
@@ -120,6 +119,12 @@ def _llamar(c: httpx.Client, cfg: dict, mensaje: str | list[dict], esquema: type
     }
     if cfg["temperatura"] is not None:
         cuerpo["temperature"] = cfg["temperatura"]
+    return cuerpo
+
+
+def _llamar(c: httpx.Client, cfg: dict, mensaje: str | list[dict], esquema: type[BaseModel], uso: dict,
+            revisar: Callable[[BaseModel], None] = lambda _: None, historial: list[dict] = ()) -> BaseModel:
+    cuerpo = _cuerpo(cfg, mensaje, esquema, historial)
     # Solo el chat puede ir por Wicker (prioridad); estado, descargas, embeddings y audio siguen en BAKERS_URL.
     chat = cfg.get("chat") or os.environ.get("BAKERS_CHAT_URL", "").rstrip("/") + "/v1/chat/completions"
     for _ in range(INTENTOS):
@@ -164,9 +169,20 @@ def _llamar(c: httpx.Client, cfg: dict, mensaje: str | list[dict], esquema: type
     raise BakerError(f"Respuesta fuera de esquema tras {INTENTOS} intentos: {error}")
 
 
-def _una_llamada(c, cfg, tarea, textos, esquema, uso, local=False) -> dict:
+def _mensaje(tarea: str, textos: list[tuple[Path, str]]) -> str:
     cuerpo = "\n\n".join(f"=== {p.name} ===\n{t}" for p, t in textos)
-    mensaje = f"Task: {tarea}\n\n{cuerpo}"
+    return f"Task: {tarea}\n\n{cuerpo}"
+
+
+def pedido(baker: str, tarea: str, textos: list[tuple[Path, str]]) -> dict:
+    """El cuerpo que `bake` mandaría al modelo local, sin mandarlo ni registrarlo: para quien arma aquí y llama con otro
+    turno (Doll detrás de Wicker). Solo Bakers de una llamada; la salida se valida con su esquema de `UNA_LLAMADA`."""
+    cfg = BAKERS[baker]
+    return _cuerpo(cfg, _mensaje(tarea, textos), UNA_LLAMADA[cfg["esquema"]])
+
+
+def _una_llamada(c, cfg, tarea, textos, esquema, uso, local=False) -> dict:
+    mensaje = _mensaje(tarea, textos)
     if not local and (nube := _nube(cfg)):
         n, cfg_nube = nube
         try:
