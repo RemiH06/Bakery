@@ -1,0 +1,36 @@
+# SearXNG de Bakery: solo lo que cambia respecto a la configuración de la imagen (ver README.md).
+# El secreto (server.secret_key) llega por SEARXNG_SECRET desde el .env, nunca aquí.
+use_default_settings:
+  engines:
+    # Lista cerrada: lo que no esté aquí no existe en la instancia, ni aunque la imagen nueva traiga más motores.
+    # Ninguno genera respuestas con IA.
+    keep_only:
+      - duckduckgo
+      - brave
+      - bing
+      - wikipedia
+      - bing images
+      - duckduckgo images
+      - wikicommons.images
+
+general:
+  # Wikipedia no carga sin un contacto y lo manda a Wikimedia en el User-Agent de cada consulta: aquí, uno genérico,
+  # sin datos de nadie. Si Wikimedia limita por eso, poner una dirección de contacto es decisión de quien administra.
+  contact_url: private-instance
+
+search:
+  safe_search: 1         # moderado
+  autocomplete: ""       # sin autocompletar: mandaría cada tecla a otro servicio
+  formats: [html, json]  # json es la API; sin él, format=json da 403
+
+server:
+  limiter: false         # solo la alcanza el tailnet; el limitador es para instancias públicas y pide Valkey
+  public_instance: false
+
+engines:
+  - name: brave
+    disabled: false      # apagados en la configuración de la imagen
+  - name: bing
+    disabled: false
+  - name: wikipedia
+    display_type: [list] # por defecto sale solo como `infobox`, que no llega en `results`

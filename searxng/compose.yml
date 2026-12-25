@@ -1,0 +1,32 @@
+# SearXNG: búsqueda web propia con API JSON para los proyectos de Bakery (ver README.md). Solo tailnet: escucha en
+# 127.0.0.1 y lo publica `tailscale serve`; nada de túnel ni Funnel. Va en el Debian del WSL de Pixilate (~/srv/searxng).
+#   docker compose up -d        # con settings.yml y .env (SEARXNG_SECRET, modo 600) junto a este archivo
+name: searxng
+services:
+  searxng:
+    # Versión y huella fijas: SearXNG publica varias imágenes al día y no hace versiones estables. Se sube a propósito,
+    # cuando un motor deje de responder (cambian sus páginas) o salga un aviso de seguridad.
+    image: searxng/searxng:2026.12.23-83df62b08@sha256:12a3ae4fb007c08a874606c05d9ba6d1a54e071c7dd1774c7929b3a4e53c8464
+    restart: unless-stopped
+    user: "977:977"  # `searxng` en la imagen, que sin esto arranca como root
+    ports:
+      - "127.0.0.1:8096:8080"  # registrado en 48.SkillShot/PORTS.md; nunca 0.0.0.0
+    environment:
+      SEARXNG_SECRET: ${SEARXNG_SECRET:?falta SEARXNG_SECRET en .env}
+    volumes:
+      - ./settings.yml:/etc/searxng/settings.yml:ro
+    read_only: true
+    tmpfs:  # caché de los motores: se rehace sola
+      - /tmp
+      - /var/cache/searxng:uid=977,gid=977
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 512m
+    pids_limit: 256
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: 60s
+      timeout: 5s
+      start_period: 30s
+    logging:
+      options: { max-size: 5m, max-file: "2" }
