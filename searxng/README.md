@@ -2,14 +2,19 @@
 
 Búsqueda web propia, con API JSON, para los proyectos que corren en Bakery. SearXNG le pregunta a varios buscadores y junta los resultados; ninguno de los motores activos genera respuestas con IA.
 
-| Categoría | Motores | Estado al 2026-12-24 |
+| Categoría | Motores | Estado al 2026-12-25 |
 |---|---|---|
-| `general` | DuckDuckGo, Bing, Wikipedia | responden |
+| `general` | Yahoo, Wikipedia | responden |
+| `general` | DuckDuckGo | bueno, pero pide CAPTCHA por un rato si recibe varias consultas a la vez |
 | `general` | Brave | 429 (`too many requests`) desde la primera consulta |
 | `images` | Bing Images, Wikimedia Commons | responden |
 | `images` | DuckDuckGo Images | contesta con un reto anti-bots; sale como `parsing error` |
 
-Los dos que fallan se quedan activos: SearXNG los suspende solo unos minutos, los lista en `unresponsive_engines` y no estorban a los demás. No se rodean sus bloqueos; si vuelven, vuelven solos o al subir de versión.
+Los que fallan se quedan activos: SearXNG los suspende solo unos minutos, los lista en `unresponsive_engines` y no estorban a los demás. No se rodean sus bloqueos; si vuelven, vuelven solos o al subir de versión.
+
+Descartados para `general` (2026-12-25): **Bing** contesta 10 resultados completos de otro tema (la NFL para una noticia de música); **Mojeek** y **Startpage** piden resolver un captcha y la imagen los trae inactivos; **Qwant** niega el acceso; **Yep** da error y **Mwmbl** no contestó a tiempo.
+
+Al probar un motor, contar cuántos resultados son **del tema**, no solo cuántos vienen completos, y hacerlo en un contenedor aparte que cargue solo ese motor: uno que no existe en la instancia no da error, la consulta se va a todos los demás.
 
 ## Dónde y cómo
 

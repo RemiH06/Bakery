@@ -4,10 +4,12 @@ use_default_settings:
   engines:
     # Lista cerrada: lo que no esté aquí no existe en la instancia, ni aunque la imagen nueva traiga más motores.
     # Ninguno genera respuestas con IA.
+    # Sin `bing` web: contesta 10 resultados completos de otro tema (medido el 2026-12-25); en imágenes sí sirve.
+    # Mojeek y Startpage piden resolver un captcha (la imagen los trae inactivos) y Qwant niega el acceso: no se rodean.
     keep_only:
       - duckduckgo
       - brave
-      - bing
+      - yahoo
       - wikipedia
       - bing images
       - duckduckgo images
@@ -30,7 +32,7 @@ server:
 engines:
   - name: brave
     disabled: false      # apagados en la configuración de la imagen
-  - name: bing
+  - name: yahoo
     disabled: false
   - name: wikipedia
     display_type: [list] # por defecto sale solo como `infobox`, que no llega en `results`
