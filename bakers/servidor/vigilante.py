@@ -46,6 +46,7 @@ SERVIDORES = {"llama-server", "llama-server.exe", "whisper-server", "whisper-ser
 MARGEN = 1024      # MiB de VRAM libres para que lo demás (el juego) no se quede corto
 MARGEN_RAM = 2048  # lo mismo en RAM
 SUBIR_TRAS = 60    # segundos cabiendo sin interrupción antes de subir a esa marcha
+TOPE_CARGA = 90    # segundos que se le perdona la RAM a un modelo que está cargando
 
 
 def log(msg: str) -> None:
@@ -80,7 +81,7 @@ def ram_nuestra() -> float:
     return total / 2**20
 
 
-def ciclo(extra: int, extra_ram: int, cabe_desde: dict) -> None:
+def ciclo(extra: int, extra_ram: int, cabe_desde: dict, cargando_desde: dict) -> None:
     usado, total = vram()
     corriendo = api("/running")["running"]
     modelos = {c["model"] for c in corriendo}
@@ -92,15 +93,27 @@ def ciclo(extra: int, extra_ram: int, cabe_desde: dict) -> None:
     i_actual = next((i for i, m in enumerate(MARCHAS) if m["perfil"] == activo), None)
 
     ahora = time.monotonic()
+    # Al empezar a cargar, la RAM libre se desploma unos segundos sin que aparezca en nuestro proceso (`vision-abliterado`:
+    # de 30.5 a 11.8 GB y de vuelta en ~5 s, 2026-12-24). Si contara, la carga bajaría la marcha y se descargaría sola
+    # (500 «model unloaded» a quien la pidió). La VRAM sí cuenta: la del modelo ya se restó completa, así que `otros` sale
+    # de menos, y si aun así no cabe es que abrió un juego. Por eso mismo no se sube.
+    iniciando = {c["model"] for c in corriendo if c["state"] == "starting"}
+    for m in set(cargando_desde) - iniciando:
+        del cargando_desde[m]
+    for m in iniciando:
+        cargando_desde.setdefault(m, ahora)
+    cargando = any(ahora - t < TOPE_CARGA for t in cargando_desde.values())
+
     nuevo = len(MARCHAS) - 1
     for i, m in enumerate(MARCHAS):
-        cabe = m["vram"] == 0 or (m["vram"] + otros + MARGEN <= total and m["ram"] + MARGEN_RAM <= ram_libre)
+        cabe = m["vram"] == 0 or (m["vram"] + otros + MARGEN <= total
+                                  and (cargando or m["ram"] + MARGEN_RAM <= ram_libre))
         if not cabe:
             cabe_desde.pop(m["perfil"], None)
             continue
         cabe_desde.setdefault(m["perfil"], ahora)
         # Bajar o quedarse: inmediato. Subir: solo si lleva un minuto cabiendo.
-        estable = ahora - cabe_desde[m["perfil"]] >= SUBIR_TRAS
+        estable = not cargando and ahora - cabe_desde[m["perfil"]] >= SUBIR_TRAS
         if i_actual is None or i >= i_actual or estable:
             nuevo = i
             break
@@ -126,9 +139,10 @@ def main() -> None:
     a = ap.parse_args()
     fin = time.monotonic() + a.duracion if a.duracion else float("inf")
     cabe_desde: dict[str, float] = {}
+    cargando_desde: dict[str, float] = {}
     while time.monotonic() < fin:
         try:
-            ciclo(a.extra, a.extra_ram, cabe_desde)
+            ciclo(a.extra, a.extra_ram, cabe_desde, cargando_desde)
         except Exception as e:  # sin llama-swap todavía, o un error pasajero: seguir vigilando
             log(f"sin llama-swap o error: {e!r}")
         time.sleep(5)
