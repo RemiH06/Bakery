@@ -1,4 +1,4 @@
-// Ciudad Bakery, prototipo (plan 1.14): la casa de un proyecto y el monito de un proceso, con lo que dice /api/maquina.
+// Bakerland, prototipo (plan 1.14): la casa de un proyecto y el monito de un proceso, con lo que dice /api/maquina.
 // Cuál se ve va en la URL (?m=máquina&p=proyecto.proceso); sin eso, el que esté peor.
 import { api, el, hora, listaMaquinas, poner } from "../util.js";
 import { descripcion } from "../procesos.js";
