@@ -1,0 +1,243 @@
+// El dibujante de Bakerland: color plano con su sombra de un solo corte y línea de tinta, con las reglas del acabado de Blender.
+// 1) La escena en dos texturas (color; pieza, clase y normal). 2) La tinta donde cambia la pieza, la distancia o la arista.
+// 3) Se promedia con los cuadros anteriores moviendo la imagen menos de un pixel: así la línea sale lisa sin dibujar al doble.
+import * as T from "../../vendor/three-r186/three.module.min.js";
+
+export const VISTA = 37.6;          // grados verticales, los de la cámara de Blender
+export const QUIETO = 28;           // cuadros para que el promedio quede liso cuando nada se mueve
+export const BICHOS = ["mariposa", "ave", "abeja", "pez", "hormiga"];
+const LADO_SOMBRA = 4096, CERCA = 1, LEJOS = 120, K_QUIETAS = 1000;
+const MAXIMO = 2.3e6;               // pixeles de salida: un poco más de 1920 x 1080
+const LEJANIA = 21;                 // metros desde los que una pieza usa menos triángulos
+const CORTE = .24, NUEVO = .14;     // dónde empieza la sombra; cuánto pesa el cuadro nuevo en el promedio
+const ORDEN = { copa: -3, arbol: -2, tierra: -1, fondo: 9 };  // de adelante hacia atrás: lo tapado no se pinta
+const f1 = (x) => x.toFixed(1);
+
+const COMUN = `precision highp float; precision highp int;
+uniform highp sampler2D uClases;`;
+
+const VERTICE = `${COMUN}
+in vec4 position; in vec4 normal;
+uniform mat4 modelMatrix, viewMatrix, projectionMatrix, uSolar;
+uniform float uK, uT, uAleteo; uniform int uBicho;
+flat out ivec2 vQue; out vec3 vN; out vec3 vS;  // vQue: pieza y clase
+void main() {
+  int clase = int(normal.w) + 128, pieza = int(position.w), viento = pieza >> 12;
+  vec3 p = position.xyz * uK, n = normal.xyz;
+  int marcas = uBicho == 1 ? int(texelFetch(uClases, ivec2(clase, 2), 0).z * 255. + .5) : 4;
+  if ((marcas & 4) == 0) {                                  // mariposa: las alas giran sobre el cuerpo (eje z)
+    float r = length(p.xy), l = sign(p.x), c = cos(uAleteo), s = sin(uAleteo);
+    n = vec3(-l * s, -c, 0.); p.xy = vec2(l * r * c, -r * s) + n.xy * ((marcas & 8) != 0 ? .03 : 0.);  // el dibujo del ala, por encima
+  } else if (uBicho == 2 && abs(p.y) > .11 && p.x > -.2) {  // ave: desde el hombro
+    float l = sign(p.y), a = abs(p.y) - .07, c = cos(uAleteo), s = sin(uAleteo);
+    p.yz = vec2(l * (.07 + a * c - p.z * s), a * s + p.z * c);
+  } else if (uBicho == 3 && p.z > .13) {                    // abeja: zumba
+    p.z += abs(p.y) * uAleteo;
+  } else if (uBicho == 4) {                                 // pez: colea
+    p.y += sin(uAleteo + p.x * 5.) * .10 * max(0., .25 - p.x);
+  }
+  vec4 w = modelMatrix * vec4(p, 1.);
+  if (viento == 3) w.x += sin(uT * 1.3 + w.z * 2.2 + w.x) * .05 * max(0., w.z - .5);                              // algas
+  else if (viento == 2) w.xy += vec2(sin(uT * .9 + w.x * .7), cos(uT * .7 + w.x)) * .035 * max(0., 13.4 - w.z);  // lianas
+  else if (viento == 1) w.xyz += vec3(sin(uT * .7 + w.x * .35 + w.z * .5), 0., cos(uT * .9 + w.x * .5)) * .045;    // copa
+  vN = mat3(modelMatrix) * n;
+  vQue = ivec2(pieza & 4095, clase);
+  vS = (uSolar * w).xyz * .5 + .5;
+  gl_Position = projectionMatrix * viewMatrix * w;
+}`;
+
+const COLOR = `${COMUN} precision highp sampler2DShadow;
+uniform sampler2DShadow uMapa; uniform vec3 uSol, uMira; uniform float uToca; uniform int uBicho;
+flat in ivec2 vQue; in vec3 vN; in vec3 vS;
+layout(location = 0) out vec4 oColor; layout(location = 1) out vec4 oDato;
+void main() {
+  vec3 n = normalize(vN) * (gl_FrontFacing ? 1. : -1.), claro = texelFetch(uClases, ivec2(vQue.y, 0), 0).rgb, c = claro;
+  int marcas = int(texelFetch(uClases, ivec2(vQue.y, 2), 0).z * 255. + .5);  // 1: siempre a la luz; 2: con brillo
+  if ((marcas & 1) == 0) {
+    float l = dot(n, uSol), a = max(fwidth(l), .004), luz = smoothstep(${CORTE} - a, ${CORTE} + a, l);
+    if (luz > 0.) luz *= smoothstep(.2, .8, texture(uMapa, vec3(vS.xy, vS.z - .0009 - .0012 * (1. - l))));
+    c = mix(uBicho == 1 ? claro * .8 : texelFetch(uClases, ivec2(vQue.y, 1), 0).rgb, claro, luz);  // una mariposa no pierde su color a la sombra
+    if ((marcas & 2) != 0) c = mix(c, sqrt(c) * .75 + .24, luz * smoothstep(.968, .976, dot(n, normalize(uSol + uMira))));
+  }
+  oColor = vec4(mix(c, vec3(1., .97, .86), uToca), 1.);
+  vec3 o = n / (abs(n.x) + abs(n.y) + abs(n.z));
+  vec2 e = o.z >= 0. ? o.xy : (1. - abs(o.yx)) * vec2(o.x >= 0. ? 1. : -1., o.y >= 0. ? 1. : -1.);
+  vec2 q = floor((e * .5 + .5) * 15. + .5);
+  oDato = vec4(vQue.x & 255, (vQue.x >> 8) + (uBicho > 0 ? 16 : 0), vQue.y, q.x * 16. + q.y) / 255.;
+}`;
+
+const SOMBRA = `precision highp float; in vec4 position; uniform mat4 modelViewMatrix, projectionMatrix;
+void main() { gl_Position = projectionMatrix * modelViewMatrix * vec4(position.xyz / ${f1(K_QUIETAS)}, 1.); }`;
+const NADA = `precision highp float; out vec4 o; void main() { o = vec4(1.); }`;
+const PLANO = `precision highp float; in vec3 position; void main() { gl_Position = vec4(position, 1.); }`;
+
+const ENTINTAR = `${COMUN}
+uniform sampler2D uColor, uDato, uPares; uniform highp sampler2D uZ; uniform float uPixel;
+layout(location = 0) out vec4 o;
+ivec2 tope;
+float lejos(ivec2 p) { float d = texelFetch(uZ, clamp(p, ivec2(0), tope), 0).r; return ${f1(2 * CERCA * LEJOS)} / (${f1(LEJOS + CERCA)} - (d * 2. - 1.) * ${f1(LEJOS - CERCA)}); }
+vec3 abre(float b) {
+  b = floor(b * 255. + .5); vec2 e = vec2(floor(b / 16.), mod(b, 16.)) / 7.5 - 1.; vec3 n = vec3(e, 1. - abs(e.x) - abs(e.y));
+  if (n.z < 0.) n.xy = (1. - abs(n.yx)) * vec2(n.x >= 0. ? 1. : -1., n.y >= 0. ? 1. : -1.);
+  return normalize(n);
+}
+vec4 clase(float x) { return texelFetch(uClases, ivec2(int(x * 255. + .5), 2), 0); }
+void main() {
+  ivec2 p = ivec2(gl_FragCoord.xy); tope = textureSize(uDato, 0) - 1;
+  vec4 c = texelFetch(uDato, p, 0), dc = clase(c.z), zs = vec4(lejos(p + ivec2(1, 0)), lejos(p - ivec2(1, 0)), lejos(p + ivec2(0, 1)), lejos(p - ivec2(0, 1)));
+  float z = lejos(p), w = 0.;
+  for (int i = 0; i < 4; i++) {
+    float zn = zs[i];
+    if (zn < z || (zn == z && i % 2 == 1)) continue;        // la línea la pone el de adelante: queda de un pixel
+    ivec2 d = i == 0 ? ivec2(1, 0) : i == 1 ? ivec2(-1, 0) : i == 2 ? ivec2(0, 1) : ivec2(0, -1);
+    vec4 n = texelFetch(uDato, clamp(p + d, ivec2(0), tope), 0);
+    if (n.xy != c.xy) {
+      vec4 dn = clase(n.z);
+      if (texelFetch(uPares, ivec2(int(dc.x * 255. + .5), int(dn.x * 255. + .5)), 0).r > .5) w = max(w, min(dc.y, dn.y));
+    } else {
+      float corte = max(.02, z * uPixel * 2.5);
+      if (zn - z > corte && zn - z - max(abs(z - zs[i ^ 1]), abs(lejos(p + 2 * d) - zn)) > corte) w = max(w, .95 * dc.y);
+      else if (n.w != c.w && dot(abre(n.w), abre(c.w)) < .70) w = max(w, .62 * dc.y);
+    }
+  }
+  w = w > 0. ? clamp(.34 + .75 * w, 0., 1.) * clamp(1.25 - z / 110., .55, 1.) : 0.;
+  o = vec4(mix(texelFetch(uColor, p, 0).rgb, vec3(.092, .068, .110), w), 1.);
+}`;
+
+const PROMEDIAR = `precision highp float;
+uniform sampler2D uAhora, uAntes, uDato; uniform highp sampler2D uZ; uniform mat4 uVuelta; uniform vec2 uTam, uSale, uTiembla; uniform float uNuevo;
+layout(location = 0) out vec4 o;
+void main() {
+  vec2 aqui = gl_FragCoord.xy / uSale, q = aqui * uTam - uTiembla;
+  ivec2 p = ivec2(floor(q)), tope = ivec2(uTam) - 1;  // la muestra más cercana a este pixel
+  vec3 c = texelFetch(uAhora, clamp(p, ivec2(0), tope), 0).rgb;
+  vec4 h = uVuelta * vec4(vec3(aqui, texelFetch(uZ, clamp(p, ivec2(0), tope), 0).r) * 2. - 1., 1.);
+  vec2 u = h.xy / h.w * .5 + .5, lejos = (q - vec2(p) - .5) * uSale / uTam;
+  if (uNuevo >= 1. || any(lessThan(u, vec2(0.))) || any(greaterThan(u, vec2(1.)))) { o = vec4(c, 1.); return; }
+  float animal = 0.;  // lo que se mueve solo no tiene cuadros anteriores que valgan: se suaviza con sus vecinos de ahora
+  for (int i = 0; i < 5; i++) animal = max(animal, step(15.5, texelFetch(uDato, clamp(p + (i < 4 ? ivec2(i & 1, i >> 1) * 2 - 1 : ivec2(0)), ivec2(0), tope), 0).y * 255.));
+  vec3 v = texture(uAntes, u).rgb;
+  if (animal > 0.) { o = vec4(mix(v, texture(uAhora, q / uTam).rgb, .6), 1.); return; }
+  vec3 lo = c, hi = c, e = abs(v - c);
+  if (max(e.r, max(e.g, e.b)) < .012) { o = vec4(v + (c - v) * uNuevo, 1.); return; }  // color plano sin cambios: casi toda la imagen
+  for (int i = 0; i < 9; i++) {  // lo que ya no se parece a sus vecinos se descarta: sin eso, un ave dejaría estela
+    vec3 x = texelFetch(uAhora, clamp(p + ivec2(i % 3, i / 3) - 1, ivec2(0), tope), 0).rgb; lo = min(lo, x); hi = max(hi, x);
+  }
+  o = vec4(mix(clamp(v, lo, hi), c, uNuevo * exp(-1.6 * dot(lejos, lejos))), 1.);
+}`;
+
+const COPIAR = `precision highp float; uniform sampler2D uAhora; uniform vec2 uTam; out vec4 o;
+void main() { o = vec4(texture(uAhora, gl_FragCoord.xy / uTam).rgb, 1.); }`;
+
+const halton = (i, b) => { let f = 1, r = 0; for (; i > 0; i = Math.floor(i / b)) { f /= b; r += f * (i % b); } return r; };
+const TEMBLOR = Array.from({ length: 16 }, (_, i) => [halton(i + 1, 2) - .5, halton(i + 1, 3) - .5]);
+
+function texturaClases(modelo) {
+  const n = 256, d = new Uint8Array(n * 3 * 4), rgb = (h) => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+  modelo.clases.forEach(([nombre, luz, sombra, plano, brilla, peso], i) => {
+    const n_ = modelo.nombres[nombre], ala = n_.startsWith("cuerpo") ? 4 : n_ === "lunar" ? 8 : 0;  // en la mariposa: lo que no aletea y el dibujo del ala
+    d.set([...rgb(luz), 255], i * 4);
+    d.set([...rgb(sombra), 255], (n + i) * 4);
+    d.set([nombre, Math.round(Math.min(peso, 1) * 255), plano + 2 * brilla + ala, 0], (2 * n + i) * 4);
+  });
+  const t = new T.DataTexture(d, n, 3); t.needsUpdate = true;
+  return t;
+}
+
+function texturaPares(modelo) {  // 255 donde entre esos dos nombres sí va línea
+  const n = modelo.nombres.length, d = new Uint8Array(n * n).fill(255);
+  for (const [a, b] of modelo.sin) d[a * n + b] = d[b * n + a] = 0;
+  const t = new T.DataTexture(d, n, n, T.RedFormat); t.unpackAlignment = 1; t.needsUpdate = true;
+  return t;
+}
+
+// Lanza si no hay WebGL 2: quien la llama deja la versión en texto
+export function crearCel(lienzo, modelo) {
+  const render = new T.WebGLRenderer({ canvas: lienzo, antialias: false, alpha: false, powerPreference: "high-performance" });
+  render.autoClear = false;
+  const camara = new T.PerspectiveCamera(VISTA, 1, CERCA, LEJOS); camara.up.set(0, 0, 1);  // z arriba, como en Blender
+  const quietas = new T.Scene(), sueltas = new T.Scene(), sol = new T.Vector3(...modelo.sol).normalize();
+  const comunes = { uClases: { value: texturaClases(modelo) }, uSolar: { value: new T.Matrix4() }, uSol: { value: sol },
+    uMira: { value: new T.Vector3() }, uMapa: { value: null }, uT: { value: 0 } };
+  const piezas = new Map();  // clave de la malla -> { malla, sec, uToca, uAleteo }
+
+  for (const m of modelo.mallas) {
+    const bicho = m.k.startsWith("bicho ") ? BICHOS.indexOf(m.k.split(" ")[1]) + 1 : 0;
+    const uniforms = { ...comunes, uK: { value: 1 / m.K }, uToca: { value: 0 }, uAleteo: { value: bicho === 1 ? .7 : 0 }, uBicho: { value: bicho } };
+    const malla = new T.Mesh(m.geometrias[0], new T.RawShaderMaterial({ glslVersion: T.GLSL3, vertexShader: VERTICE, fragmentShader: COLOR, uniforms, side: T.DoubleSide }));
+    malla.matrixAutoUpdate = false;
+    if (m.pose) malla.matrix.fromArray(m.pose);
+    malla.renderOrder = ORDEN[m.k] ?? 0;
+    (bicho ? sueltas : quietas).add(malla);
+    piezas.set(m.k, { malla, geometrias: m.geometrias, sec: m.sec, pose: m.pose, centro: m.pose ? new T.Vector3(...m.pose.slice(12, 15)) : m.geometrias[0].boundingSphere.center, uToca: uniforms.uToca, uAleteo: uniforms.uAleteo });
+  }
+  hacerSombra();
+
+  function hacerSombra() {  // solo lo quieto, una vez
+    const c = new T.OrthographicCamera(-32, 32, 26, -26, 1, 110); c.up.set(0, 0, 1);
+    c.position.set(0, 4, 6).addScaledVector(sol, 55); c.lookAt(0, 4, 6); c.updateMatrixWorld();
+    comunes.uSolar.value.multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse);
+    const z = new T.DepthTexture(LADO_SOMBRA, LADO_SOMBRA, T.UnsignedIntType);
+    z.compareFunction = T.LessEqualCompare; z.magFilter = z.minFilter = T.LinearFilter;
+    quietas.overrideMaterial = new T.RawShaderMaterial({ glslVersion: T.GLSL3, vertexShader: SOMBRA, fragmentShader: NADA, side: T.DoubleSide, colorWrite: false });
+    render.setRenderTarget(new T.WebGLRenderTarget(LADO_SOMBRA, LADO_SOMBRA, { depthTexture: z })); render.clear(); render.render(quietas, c);
+    render.setRenderTarget(null); quietas.overrideMaterial.dispose(); quietas.overrideMaterial = null;
+    comunes.uMapa.value = z;
+  }
+
+  const plano = new T.Mesh(new T.BufferGeometry().setAttribute("position", new T.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3)));
+  plano.frustumCulled = false;
+  const pase = (fragmentShader, uniforms) => new T.RawShaderMaterial({ glslVersion: T.GLSL3, vertexShader: PLANO, fragmentShader, uniforms, depthTest: false, depthWrite: false });
+  const tam = { value: new T.Vector2() }, sale = { value: new T.Vector2() }, zs = { value: null };
+  const entintar = pase(ENTINTAR, { uClases: comunes.uClases, uPares: { value: texturaPares(modelo) }, uColor: { value: null }, uDato: { value: null }, uZ: zs, uPixel: { value: 0 } });
+  const promediar = pase(PROMEDIAR, { uAhora: { value: null }, uAntes: { value: null }, uDato: { value: null }, uZ: zs, uVuelta: { value: new T.Matrix4() }, uTam: tam, uSale: sale, uTiembla: { value: new T.Vector2() }, uNuevo: { value: 1 } });
+  const copiar = pase(COPIAR, { uAhora: { value: null }, uTam: sale });
+  const sola = new T.Camera();
+  const pasar = (material, destino) => { plano.material = material; render.setRenderTarget(destino); render.render(plano, sola); };
+
+  let g = null, tinta = null, luego = null, antes = null, n = 0, fresca = true;
+  const previa = new T.Matrix4(), ahora = new T.Matrix4();
+  const textura = { minFilter: T.NearestFilter, magFilter: T.NearestFilter, generateMipmaps: false, depthBuffer: false };
+
+  // Pixeles de CSS; `escala`: cuánto se dibuja de la resolución de salida. Lo que falta lo completa el promedio
+  function medir(ancho, alto, escala) {
+    const nitidez = Math.min(devicePixelRatio, 2, Math.sqrt(MAXIMO / (ancho * alto))), W = Math.round(ancho * nitidez), H = Math.round(alto * nitidez);
+    render.setPixelRatio(1); render.setSize(W, H, false); sale.value.set(W, H);
+    const w = Math.max(2, Math.round(W * escala)), h = Math.max(2, Math.round(H * escala));
+    for (const x of [g, tinta, luego, antes]) x?.dispose();
+    g = new T.WebGLRenderTarget(w, h, { ...textura, count: 2, depthBuffer: true, depthTexture: new T.DepthTexture(w, h, T.UnsignedIntType) });
+    tinta = new T.WebGLRenderTarget(w, h, { ...textura, minFilter: T.LinearFilter, magFilter: T.LinearFilter });
+    [luego, antes] = [0, 1].map(() => new T.WebGLRenderTarget(W, H, { ...textura, minFilter: T.LinearFilter, magFilter: T.LinearFilter, format: T.RGBFormat, type: T.UnsignedInt101111Type }));
+    tam.value.set(w, h); zs.value = g.depthTexture;
+    entintar.uniforms.uColor.value = g.textures[0]; entintar.uniforms.uDato.value = promediar.uniforms.uDato.value = g.textures[1]; promediar.uniforms.uAhora.value = tinta.texture;
+    fresca = true;
+  }
+
+  function cuadro(t) {
+    comunes.uT.value = t; camara.updateMatrixWorld(); camara.getWorldDirection(comunes.uMira.value).negate();
+    ahora.multiplyMatrices(camara.projectionMatrix, camara.matrixWorldInverse);
+    const { x: w, y: h } = tam.value, P = camara.projectionMatrix, e8 = P.elements[8], e9 = P.elements[9], [dx, dy] = TEMBLOR[n++ % TEMBLOR.length];
+    const vuelta = promediar.uniforms.uVuelta.value; vuelta.copy(ahora).invert().premultiply(previa); previa.copy(ahora);
+    P.elements[8] += 2 * dx / w; P.elements[9] += 2 * dy / h; promediar.uniforms.uTiembla.value.set(dx, dy);
+    for (const x of piezas.values()) x.malla.geometry = x.geometrias[+(x.centro.distanceTo(camara.position) > LEJANIA)];
+    entintar.uniforms.uPixel.value = 2 * Math.tan(VISTA * Math.PI / 360) / h;
+    render.setRenderTarget(g); render.clear(); render.render(quietas, camara); render.render(sueltas, camara);
+    P.elements[8] = e8; P.elements[9] = e9;
+    pasar(entintar, tinta);
+    promediar.uniforms.uAntes.value = antes.texture; promediar.uniforms.uNuevo.value = fresca ? 1 : NUEVO; fresca = false;
+    pasar(promediar, luego);
+    copiar.uniforms.uAhora.value = luego.texture; pasar(copiar, null);
+    [luego, antes] = [antes, luego];
+  }
+
+  // A qué sección pertenece lo que se ve en ese punto (de 0 a 1, desde arriba a la izquierda); "" si a ninguna
+  const secDe = [], leido = new Uint8Array(4);
+  for (const m of modelo.mallas) { const a = m.geometrias[0].attributes.position.array; for (let i = 3; i < a.length; i += 4) secDe[a[i] & 4095] = m.sec; }
+  async function tocar(x, y) {
+    if (!g || !(x >= 0 && y >= 0 && x < 1 && y < 1)) return "";
+    await render.readRenderTargetPixelsAsync(g, Math.floor(x * tam.value.x), Math.floor((1 - y) * tam.value.y), 1, 1, leido, undefined, 1);
+    return secDe[leido[0] + 256 * (leido[1] & 15)] || "";
+  }
+
+  return { render, camara, piezas, medir, cuadro, tocar, tam: tam.value };
+}

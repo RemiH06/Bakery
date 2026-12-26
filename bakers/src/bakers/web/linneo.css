@@ -1,0 +1,97 @@
+/* LinNeo por dentro. La página usa los letreros del propio zoológico: tabla crema con marco de caoba, orilla de tinta y
+   letra vino, los mismos colores y la misma fuente (Abril Fatface) que los rótulos del modelo. El texto corrido va en
+   Alegreya, que tiene cursivas de verdad para los nombres científicos. Contraste sobre la crema: vino 8.0, tinta 14.7, café 6.5. */
+@font-face { font-family: "Abril Fatface"; src: url(fuentes/abril-fatface-400-normal.woff2) format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "Alegreya"; src: url(fuentes/alegreya-400-normal.woff2) format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "Alegreya"; src: url(fuentes/alegreya-400-italic.woff2) format("woff2"); font-weight: 400; font-style: italic; font-display: swap; }
+@font-face { font-family: "Alegreya"; src: url(fuentes/alegreya-700-normal.woff2) format("woff2"); font-weight: 700; font-display: swap; }
+
+:root {
+  --crema: #F3E8CF; --clara: #FBF5E4; --caoba: #7C4630; --tinta: #1C1420; --vino: #7D2238; --cafe: #6B4A3C; --vela: #FFD973; --vidrio: #DCEFE2;
+  --hueco: clamp(10px, 1.6vw, 22px);
+  color-scheme: light;
+}
+*, *::before, *::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { height: 100%; }
+body { margin: 0; overflow: hidden; background: var(--vidrio); color: var(--tinta); font: 17px/1.42 "Alegreya", Georgia, serif; -webkit-text-size-adjust: 100%; }
+h1, h2, h3 { font-family: "Abril Fatface", Georgia, serif; font-weight: 400; color: var(--vino); margin: 0; line-height: 1.08; }
+p { margin: 0; }
+canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
+canvas.toca { cursor: pointer; }
+canvas:active { cursor: grabbing; }
+.cargando canvas { visibility: hidden; }
+
+/* La tabla: crema, marco de caoba y tinta por fuera, como `letrero()` en el modelo */
+.letrero, #cedula { background: var(--crema); border: 5px solid var(--caoba); outline: 2px solid var(--tinta); border-radius: 2px; }
+.letrero { position: fixed; left: calc(var(--hueco) + env(safe-area-inset-left)); top: calc(var(--hueco) + env(safe-area-inset-top)); padding: 10px 16px 12px; max-height: calc(100dvh - 2 * var(--hueco)); display: flex; flex-direction: column; z-index: 2; }
+.letrero h1 { font-size: 34px; }
+#total { font-variant-numeric: lining-nums tabular-nums; color: var(--cafe); }
+#total:empty { display: none; }
+
+button, .boton { font: 700 16px/1.2 "Alegreya", Georgia, serif; color: var(--tinta); background: var(--clara); border: 2px solid var(--tinta); border-radius: 2px; padding: 9px 14px; cursor: pointer; }
+button:hover, .boton:hover { background: var(--vela); }
+button:active { translate: 0 1px; }
+:focus-visible { outline: 3px solid var(--vino); outline-offset: 2px; }
+#abrir { margin-top: 8px; }
+#secciones { margin: 10px -8px -4px; overflow-y: auto; overscroll-behavior: contain; }
+#secciones ul { list-style: none; margin: 0; padding: 0; }
+#secciones button { display: flex; justify-content: space-between; gap: 22px; width: 100%; border-color: transparent; background: none; padding: 6px 8px; font-weight: 400; text-align: left; }
+#secciones button:hover { background: var(--vela); }
+#secciones [aria-current] { font-weight: 700; color: var(--vino); }
+#secciones span:last-child { color: var(--cafe); font-variant-numeric: lining-nums tabular-nums; }
+
+/* La cédula de la sección o de la especie */
+#cedula { position: fixed; right: calc(var(--hueco) + env(safe-area-inset-right)); top: var(--hueco); width: min(390px, 42vw); max-height: calc(100dvh - 2 * var(--hueco)); overflow-y: auto; overscroll-behavior: contain; padding: 18px 18px 16px; display: grid; gap: 14px; z-index: 1; }
+#cedula h2 { font-size: 36px; overflow-wrap: anywhere; }
+#cedula h2.especie { font: italic 400 31px/1.1 "Alegreya", Georgia, serif; }
+#cedula em { font-style: italic; }
+.que { font-size: 18px; }
+.cuentas { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; margin: 0; padding: 10px 0; border-block: 2px solid var(--tinta); }
+.cuentas dt { grid-column: 2; grid-row: var(--r); }
+.cuentas dd { grid-column: 1; grid-row: var(--r); margin: 0; text-align: right; font-weight: 700; font-variant-numeric: lining-nums tabular-nums; }
+.muestras { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 10px; }
+.muestras button { display: block; width: 100%; padding: 0; border: 0; background: none; font: italic 400 14px/1.18 "Alegreya", Georgia, serif; text-align: left; overflow-wrap: anywhere; }
+.muestras img, .muestras .vacia { display: block; width: 100%; aspect-ratio: 5 / 4; object-fit: cover; border: 2px solid var(--tinta); border-radius: 2px; background: #D9C9A6; margin-bottom: 5px; }
+.muestras button:hover img { border-color: var(--vino); outline: 3px solid var(--vela); }
+.muestras button:hover { text-decoration: underline; background: none; }
+.retrato { display: block; width: 100%; max-height: 42vh; object-fit: contain; background: #D9C9A6; border: 2px solid var(--tinta); border-radius: 2px; }
+.datos { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; }
+.datos dt { color: var(--cafe); }
+.datos dd { margin: 0; }
+.texto { max-height: 13.5em; overflow-y: auto; }
+.fuente { font-size: 14px; color: var(--cafe); }
+.pie { display: flex; flex-wrap: wrap; gap: 8px; }
+.pie .boton { text-decoration: none; }
+#cedula > button.volver { justify-self: start; background: none; border: 0; padding: 2px 0; text-decoration: underline; text-underline-offset: 3px; }
+#cedula > button.volver:hover { color: var(--vino); }
+
+#aviso { position: fixed; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom)); translate: -50% 0; background: var(--crema); border: 2px solid var(--tinta); border-radius: 2px; padding: 8px 14px; max-width: calc(100vw - 32px); z-index: 3; }
+#aviso:empty { display: none; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* Sin WebGL queda la lista y sus cédulas, con los mismos datos */
+.sin-3d canvas { display: none; }
+.sin-3d { background: var(--clara); }
+
+/* En una laptop la cédula de sección cabe entera, sin desplazarla */
+@media (orientation: landscape) and (max-height: 880px) {
+  #cedula { gap: 10px; padding-block: 12px; }
+  #cedula h2 { font-size: 30px; }
+  .muestras { gap: 8px 10px; }
+  .muestras img, .muestras .vacia { aspect-ratio: 4 / 3; margin-bottom: 3px; }
+}
+@media (orientation: portrait) {
+  #cedula { left: 0; right: 0; top: auto; bottom: 0; width: auto; max-height: 54dvh; border-inline: 0; border-bottom: 0; padding: 14px 16px calc(14px + env(safe-area-inset-bottom)); gap: 12px; }
+  #cedula h2 { font-size: 30px; }
+  .letrero { padding: 6px 12px 8px; }
+  .letrero h1 { font-size: 26px; }
+  .con-cedula .letrero :is(#total, h1) { display: none; }
+  .con-cedula #abrir { margin: 0; }
+}
+@media (orientation: landscape) and (max-height: 500px) {
+  .letrero h1 { font-size: 24px; }
+  .letrero { padding: 6px 12px 8px; }
+  #cedula { width: 44vw; padding: 12px; gap: 10px; }
+  #cedula h2 { font-size: 26px; }
+}

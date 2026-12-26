@@ -3,6 +3,8 @@ Fuentes copiadas sin modificar de Fontsource (subconjunto latin, woff2), con lic
 Copyright 2020 The Fraunces Project Authors (https://github.com/undercasetype/Fraunces)
 Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter)
 Copyright 2021 The Azeret Project Authors (https://github.com/displaay/azeret)
+Copyright 2011 The Alegreya Project Authors (https://github.com/huertatipografica/Alegreya)
+Copyright (c) 2011, TypeTogether (www.type-together.com), with Reserved Font Names "Abril" and "Abril Fatface"
 
 http://scripts.sil.org/OFL
 

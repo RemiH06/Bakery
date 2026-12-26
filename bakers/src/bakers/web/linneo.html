@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light">
+<meta name="theme-color" content="#4B2726">
+<meta name="robots" content="noindex, nofollow">
+<title>LinNeo, en Bakerland</title>
+<link rel="icon" href="/web/pay.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/web/linneo.css">
+<script type="module" src="/web/js/ciudad/linneo.js"></script>
+</head>
+<body class="cargando">
+<canvas id="escena" aria-hidden="true"></canvas>
+<header>
+  <div class="letrero">
+    <h1>LinNeo</h1>
+    <p id="total"></p>
+    <button id="abrir" type="button" aria-expanded="false" aria-controls="secciones">Secciones</button>
+    <nav id="secciones" aria-label="Secciones del zoológico" hidden><ul></ul></nav>
+  </div>
+</header>
+<main id="cedula" hidden></main>
+<p id="aviso" role="status">Abriendo el zoológico…</p>
+<noscript><p>El zoológico necesita JavaScript.</p></noscript>
+</body>
+</html>

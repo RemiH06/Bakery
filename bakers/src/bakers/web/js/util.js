@@ -38,7 +38,7 @@ export const mes = (ym) => `${MESES[+ym.slice(5, 7) - 1]} ${ym.slice(0, 4)}`;
 // de una máquina (cola, notas, Doll, Wicker) se pide a `panel`. Si la lista falla no se guarda: la siguiente la vuelve a pedir.
 let lista = null;
 export const listaMaquinas = () => lista ||= pedir("/api/maquinas").catch(e => { lista = null; throw e; });
-const DEL_PANEL = /^\/api\/(estado|agregar|pausa|reintentar|notas?|clases|doll|wicker)(?=[/?]|$)/;
+const DEL_PANEL = /^\/api\/(estado|agregar|pausa|reintentar|notas?|clases|doll|wicker|linneo)(?=[/?]|$)/;
 
 export async function api(ruta, cuerpo, senal) {
   if (!DEL_PANEL.test(ruta)) return pedir(ruta, cuerpo, senal);
