@@ -200,7 +200,7 @@ label, .etiqueta { display: block; font-size: 13px; color: var(--tenue); margin-
 .aviso { padding: 12px; }
 
 /* ── Cola ── */
-.cola { display: grid; gap: 14px; }
+.cola { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }  /* sin el 0, una tabla ancha estira la hoja en el teléfono */
 .tarjeta { background: var(--papel); border: 1px solid var(--borde); border-radius: var(--radio); padding: 16px; }
 .tarjeta h3 { font-size: 1.1rem; margin-bottom: 12px; }
 .pila { display: grid; gap: 8px; }
