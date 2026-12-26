@@ -36,11 +36,8 @@ export function crear(raiz) {
   const accessSecreto = el("input", { id: "w-access-secreto", type: "password", autocomplete: "new-password", class: "mono", placeholder: "opcional" });
   const campo = (id, texto, control) => el("div", {}, el("label", { for: id }, texto), control);
   const boton = el("button", { class: "boton primario", type: "submit" }, "Crear y dar llave");
-  const revisarAlta = () => {
-    boton.textContent = correo.value ? "Preparar entrega" : "Crear y dar llave";
-    correo.setCustomValidity(correo.value && floppy.value.trim() ? "Una llave con floppy todavía no se entrega por correo: deja vacío uno de los dos." : "");
-  };
-  for (const x of [correo, floppy]) x.addEventListener("input", revisarAlta);
+  const revisarAlta = () => { boton.textContent = correo.value ? "Preparar entrega" : "Crear y dar llave"; };
+  correo.addEventListener("input", revisarAlta);
   const alta = el("form", { class: "pila", onsubmit: async (ev) => {
     ev.preventDefault();
     const datos = { nombre: nombre.value, nivel: nivel.value, por_minuto: numero(porMinuto.value), fichas_dia: numero(fichasDia.value),
@@ -49,7 +46,7 @@ export function crear(raiz) {
       if (correo.value) {
         const r = await api("/api/wicker/entregar", { ...datos, correo: correo.value,
           access_id: accessId.value || null, access_secreto: accessSecreto.value || null });
-        avisarAlta(`Entrega lista para ${r.entrega.correo}: la verá una vez en la página de entrega. Caduca ${hora(r.entrega.caduca * 1000)}.`);
+        avisarAlta(`Entrega lista para ${r.entrega.correo}: la verá una vez en la página de entrega. Caduca ${hora(r.entrega.caduca * 1000)}`);
         cargarEntregas();
       } else {
         const r = await api("/api/wicker/crear", datos);
@@ -66,7 +63,7 @@ export function crear(raiz) {
     el("p", { class: "ayuda" }, "Con floppy, la llave contesta solo con citas de esa colección de Doll, nunca como chat libre. Escribe su nombre exacto: si no existe, cada pregunta recibe un error."),
     el("div", { class: "indicadores" }, campo("w-correo", "Entregar a un correo", correo),
       campo("w-access-id", "Token de Access: client id", accessId), campo("w-access-secreto", "Token de Access: secret", accessSecreto)),
-    el("p", { class: "ayuda" }, "Con correo, nadie ve la llave aquí: esa persona la ve una sola vez en la página de entrega, tras iniciar sesión. Con token de Access, la página le arma también los archivos de Qwen Code. La entrega caduca a las 72 h."),
+    el("p", { class: "ayuda" }, "Con correo, nadie ve la llave aquí: esa persona la ve una sola vez en la página de entrega, tras iniciar sesión. Con token de Access, la página le arma también los archivos de Qwen Code; si la llave lleva floppy, le da solo los dos encabezados. La entrega caduca a las 72 h."),
     el("div", { class: "fila" }, boton));
   const avisoAlta = el("span", { role: "status" });
   const avisarAlta = (t, error = false) => { avisoAlta.textContent = t; avisoAlta.className = error ? "error" : "tenue"; };
@@ -184,9 +181,9 @@ export function crear(raiz) {
   // ── Entregas: sin secretos; el token de Access solo se ve como "sí" ──
   function pintarEntregas(es) {
     poner(pendientes, es.length ? el("table", {},
-      el("thead", {}, el("tr", {}, ...["Cliente", "Correo", "Nivel", "Access", "Caduca", ""].map(x => el("th", { scope: "col" }, x)))),
+      el("thead", {}, el("tr", {}, ...["Cliente", "Correo", "Nivel", "Floppy", "Access", "Caduca", ""].map(x => el("th", { scope: "col" }, x)))),
       el("tbody", {}, es.map(x => el("tr", {},
-        el("th", { scope: "row" }, x.nombre), el("td", {}, x.correo), el("td", {}, x.nivel),
+        el("th", { scope: "row" }, x.nombre), el("td", {}, x.correo), el("td", {}, x.nivel), el("td", {}, x.floppy || "chat normal"),
         el("td", {}, x.con_access ? "sí" : "no"), el("td", {}, hora(x.caduca * 1000)),
         el("td", {}, el("button", { type: "button", class: "boton", onclick: async () => {
           if (!confirm(`¿Cancelar la entrega de ${x.nombre}?`)) return;
