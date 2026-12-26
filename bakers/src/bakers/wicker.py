@@ -16,7 +16,7 @@ from urllib import error, request
 # 127.0.0.1 y no localhost: en Pixilate `localhost` resuelve a ::1 y el WSL solo reenvía IPv4
 URL = "http://127.0.0.1:8066"
 NOMBRE = re.compile(r"[a-z0-9][a-z0-9_-]{0,39}")  # el mismo que en Wicker: va en la ruta
-CAMBIABLES = ("nivel", "por_minuto", "fichas_dia")
+CAMBIABLES = ("nivel", "por_minuto", "fichas_dia", "floppy")
 ENTREGA = ("correo", "access_id", "access_secreto")
 _ABRIR = request.build_opener(request.ProxyHandler({})).open  # un HTTP_PROXY del sistema no debe ver el secreto
 

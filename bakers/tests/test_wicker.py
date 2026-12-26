@@ -65,10 +65,20 @@ def test_acciones_van_a_su_ruta_solo_con_los_campos_que_tocan(falso):
     assert wicker.accion("cambiar", {"nombre": "nuevo", "fichas_dia": None, "nombre_nuevo": "z"})[0] == 200
     assert wicker.accion("revocar", {"nombre": "nuevo"})[0] == 200
     assert [(m, r, c) for m, r, _, c in falso] == [
-        ("POST", "/clientes", {"nombre": "nuevo", "nivel": "bajo", "por_minuto": None, "fichas_dia": None}),
+        ("POST", "/clientes", {"nombre": "nuevo", "nivel": "bajo", "por_minuto": None, "fichas_dia": None, "floppy": None}),
         ("PATCH", "/clientes/nuevo", {"fichas_dia": None}),
         ("DELETE", "/clientes/nuevo", None),
     ]
+
+
+def test_el_floppy_llega_a_wicker_y_nunca_se_pierde_en_silencio(falso):
+    """Tirarlo dejaría una llave de chat libre donde se pidió una atada a una colección."""
+    assert wicker.accion("crear", {"nombre": "docs", "nivel": "bajo", "floppy": "docs-iro"})[0] == 200
+    assert wicker.accion("cambiar", {"nombre": "docs", "floppy": "otro"})[0] == 200
+    assert wicker.accion("cambiar", {"nombre": "docs", "floppy": None})[0] == 200  # null lo quita
+    assert wicker.accion("cambiar", {"nombre": "docs", "nivel": "alto"})[0] == 200  # sin la clave, se queda como está
+    assert wicker.accion("entregar", {"nombre": "docs", "nivel": "bajo", "correo": "a@b.test", "floppy": "docs-iro"})[0] == 200
+    assert [c.get("floppy", "sin clave") for _, _, _, c in falso] == ["docs-iro", "otro", None, "sin clave", "docs-iro"]
 
 
 def test_entregar_manda_solo_lo_lleno_y_cancelar_va_a_su_ruta(falso):
