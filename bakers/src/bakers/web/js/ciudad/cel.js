@@ -3,14 +3,18 @@
 // 3) Se promedia con los cuadros anteriores moviendo la imagen menos de un pixel: así la línea sale lisa sin dibujar al doble.
 import * as T from "../../vendor/three-r186/three.module.min.js";
 
-export const VISTA = 37.6;          // grados verticales, los de la cámara de Blender
+export const VISTA = 40;            // grados verticales: abierta, para que lo cercano y lo lejano se separen
 export const QUIETO = 28;           // cuadros para que el promedio quede liso cuando nada se mueve
 export const BICHOS = ["mariposa", "ave", "abeja", "pez", "hormiga"];
-const LADO_SOMBRA = 4096, CERCA = 1, LEJOS = 120, K_QUIETAS = 1000;
+const LADO_SOMBRA = 2560, GIRO_LUZ = .2, CERCA = 1, LEJOS = 120, K_QUIETAS = 1000;
 const MAXIMO = 2.3e6;               // pixeles de salida: un poco más de 1920 x 1080
 const LEJANIA = 21;                 // metros desde los que una pieza usa menos triángulos
 const CORTE = .24, NUEVO = .14;     // dónde empieza la sombra; cuánto pesa el cuadro nuevo en el promedio
-const ORDEN = { copa: -3, arbol: -2, tierra: -1, fondo: 9 };  // de adelante hacia atrás: lo tapado no se pinta
+const AL_FINAL = { fondo: 1e3, campana: 1e4 };  // lo demás va de adelante hacia atrás: lo tapado no se pinta
+const SIN_SOMBRA = new Set(["fondo", "campana"]);  // la reciben o quedan detrás de todo, pero no la dan
+const AIRE = [.905, .949, .905];      // hacia dónde se aclara lo lejano
+const PARED = 0x3a5f5c;             // el cuarto donde está la campana
+const AFUERA = new Set(["mesa", "zocalo"]);  // lo que está fuera de la campana no se aclara
 const f1 = (x) => x.toFixed(1);
 
 const COMUN = `precision highp float; precision highp int;
@@ -21,6 +25,9 @@ in vec4 position; in vec4 normal;
 uniform mat4 modelMatrix, viewMatrix, projectionMatrix, uSolar;
 uniform float uK, uT, uAleteo; uniform int uBicho;
 flat out ivec2 vQue; out vec3 vN; out vec3 vS;  // vQue: pieza y clase
+#ifdef CAMPANA
+uniform vec3 cameraPosition; out float vEnfrente;
+#endif
 void main() {
   int clase = int(normal.w) + 128, pieza = int(position.w), viento = pieza >> 12;
   vec3 p = position.xyz * uK, n = normal.xyz;
@@ -43,14 +50,24 @@ void main() {
   vN = mat3(modelMatrix) * n;
   vQue = ivec2(pieza & 4095, clase);
   vS = (uSolar * w).xyz * .5 + .5;
+#ifdef CAMPANA
+  // positivo del lado de quien mira; de lejos se deja la orilla, que dibuja el contorno del vidrio
+  vEnfrente = dot(vec3(w.xy, max(0., w.z - 12.)), cameraPosition - w.xyz) - 40. * smoothstep(24., 40., length(cameraPosition.xy));
+#endif
   gl_Position = projectionMatrix * viewMatrix * w;
 }`;
 
 const COLOR = `${COMUN} precision highp sampler2DShadow;
 uniform sampler2DShadow uMapa; uniform vec3 uSol, uMira; uniform float uToca; uniform int uBicho;
 flat in ivec2 vQue; in vec3 vN; in vec3 vS;
+#ifdef CAMPANA
+in float vEnfrente;
+#endif
 layout(location = 0) out vec4 oColor; layout(location = 1) out vec4 oDato;
 void main() {
+#ifdef CAMPANA
+  if (vEnfrente > 0.) discard;  // la campana se abre hacia donde estés
+#endif
   vec3 n = normalize(vN) * (gl_FrontFacing ? 1. : -1.), claro = texelFetch(uClases, ivec2(vQue.y, 0), 0).rgb, c = claro;
   int marcas = int(texelFetch(uClases, ivec2(vQue.y, 2), 0).z * 255. + .5);  // 1: siempre a la luz; 2: con brillo
   if ((marcas & 1) == 0) {
@@ -72,7 +89,7 @@ const NADA = `precision highp float; out vec4 o; void main() { o = vec4(1.); }`;
 const PLANO = `precision highp float; in vec3 position; void main() { gl_Position = vec4(position, 1.); }`;
 
 const ENTINTAR = `${COMUN}
-uniform sampler2D uColor, uDato, uPares; uniform highp sampler2D uZ; uniform float uPixel;
+uniform sampler2D uColor, uDato, uPares; uniform highp sampler2D uZ; uniform float uPixel; uniform vec4 uBruma;  // color del aire y desde dónde empieza
 layout(location = 0) out vec4 o;
 ivec2 tope;
 float lejos(ivec2 p) { float d = texelFetch(uZ, clamp(p, ivec2(0), tope), 0).r; return ${f1(2 * CERCA * LEJOS)} / (${f1(LEJOS + CERCA)} - (d * 2. - 1.) * ${f1(LEJOS - CERCA)}); }
@@ -101,7 +118,8 @@ void main() {
     }
   }
   w = w > 0. ? clamp(.34 + .75 * w, 0., 1.) * clamp(1.25 - z / 110., .55, 1.) : 0.;
-  o = vec4(mix(texelFetch(uColor, p, 0).rgb, vec3(.092, .068, .110), w), 1.);
+  float aire = z > ${f1(LEJOS * .97)} || dc.w > 0. ? 0. : .42 * smoothstep(uBruma.w, uBruma.w + 34., z);  // lo lejano se aclara, tinta incluida
+  o = vec4(mix(mix(texelFetch(uColor, p, 0).rgb, vec3(.092, .068, .110), w), uBruma.rgb, aire), 1.);
 }`;
 
 const PROMEDIAR = `precision highp float;
@@ -138,7 +156,7 @@ function texturaClases(modelo) {
     const n_ = modelo.nombres[nombre], ala = n_.startsWith("cuerpo") ? 4 : n_ === "lunar" ? 8 : 0;  // en la mariposa: lo que no aletea y el dibujo del ala
     d.set([...rgb(luz), 255], i * 4);
     d.set([...rgb(sombra), 255], (n + i) * 4);
-    d.set([nombre, Math.round(Math.min(peso, 1) * 255), plano + 2 * brilla + ala, 0], (2 * n + i) * 4);
+    d.set([nombre, Math.round(Math.min(peso, 1) * 255), plano + 2 * brilla + ala, AFUERA.has(n_) ? 255 : 0], (2 * n + i) * 4);
   });
   const t = new T.DataTexture(d, n, 3); t.needsUpdate = true;
   return t;
@@ -154,9 +172,9 @@ function texturaPares(modelo) {  // 255 donde entre esos dos nombres sí va lín
 // Lanza si no hay WebGL 2: quien la llama deja la versión en texto
 export function crearCel(lienzo, modelo) {
   const render = new T.WebGLRenderer({ canvas: lienzo, antialias: false, alpha: false, powerPreference: "high-performance" });
-  render.autoClear = false;
+  render.autoClear = false; render.setClearColor(PARED);
   const camara = new T.PerspectiveCamera(VISTA, 1, CERCA, LEJOS); camara.up.set(0, 0, 1);  // z arriba, como en Blender
-  const quietas = new T.Scene(), sueltas = new T.Scene(), sol = new T.Vector3(...modelo.sol).normalize();
+  const quietas = new T.Scene(), sueltas = new T.Scene(), lampara = new T.Vector3(...modelo.sol).normalize(), sol = lampara.clone();
   const comunes = { uClases: { value: texturaClases(modelo) }, uSolar: { value: new T.Matrix4() }, uSol: { value: sol },
     uMira: { value: new T.Vector3() }, uMapa: { value: null }, uT: { value: 0 } };
   const piezas = new Map();  // clave de la malla -> { malla, sec, uToca, uAleteo }
@@ -164,32 +182,36 @@ export function crearCel(lienzo, modelo) {
   for (const m of modelo.mallas) {
     const bicho = m.k.startsWith("bicho ") ? BICHOS.indexOf(m.k.split(" ")[1]) + 1 : 0;
     const uniforms = { ...comunes, uK: { value: 1 / m.K }, uToca: { value: 0 }, uAleteo: { value: bicho === 1 ? .7 : 0 }, uBicho: { value: bicho } };
-    const malla = new T.Mesh(m.geometrias[0], new T.RawShaderMaterial({ glslVersion: T.GLSL3, vertexShader: VERTICE, fragmentShader: COLOR, uniforms, side: T.DoubleSide }));
+    const malla = new T.Mesh(m.geometrias[0], new T.RawShaderMaterial({ glslVersion: T.GLSL3, vertexShader: VERTICE, fragmentShader: COLOR, uniforms, side: T.DoubleSide, defines: m.k === "campana" ? { CAMPANA: 1 } : {} }));
     malla.matrixAutoUpdate = false;
     if (m.pose) malla.matrix.fromArray(m.pose);
-    malla.renderOrder = ORDEN[m.k] ?? 0;
+    if (!bicho && !SIN_SOMBRA.has(m.k)) malla.layers.enable(1);
     (bicho ? sueltas : quietas).add(malla);
-    piezas.set(m.k, { malla, geometrias: m.geometrias, sec: m.sec, pose: m.pose, centro: m.pose ? new T.Vector3(...m.pose.slice(12, 15)) : m.geometrias[0].boundingSphere.center, uToca: uniforms.uToca, uAleteo: uniforms.uAleteo });
+    piezas.set(m.k, { malla, pared: m.k.startsWith("tierra ") ? -.45 : m.lo[2] < -4 && m.sec ? -.1 : 0, fijo: AL_FINAL[m.k], geometrias: m.geometrias, sec: m.sec, pose: m.pose, centro: m.pose ? new T.Vector3(...m.pose.slice(12, 15)) : m.geometrias[0].boundingSphere.center, uToca: uniforms.uToca, uAleteo: uniforms.uAleteo });
   }
-  hacerSombra();
 
-  function hacerSombra() {  // solo lo quieto, una vez
-    const c = new T.OrthographicCamera(-32, 32, 26, -26, 1, 110); c.up.set(0, 0, 1);
-    c.position.set(0, 4, 6).addScaledVector(sol, 55); c.lookAt(0, 4, 6); c.updateMatrixWorld();
-    comunes.uSolar.value.multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse);
-    const z = new T.DepthTexture(LADO_SOMBRA, LADO_SOMBRA, T.UnsignedIntType);
-    z.compareFunction = T.LessEqualCompare; z.magFilter = z.minFilter = T.LinearFilter;
-    quietas.overrideMaterial = new T.RawShaderMaterial({ glslVersion: T.GLSL3, vertexShader: SOMBRA, fragmentShader: NADA, side: T.DoubleSide, colorWrite: false });
-    render.setRenderTarget(new T.WebGLRenderTarget(LADO_SOMBRA, LADO_SOMBRA, { depthTexture: z })); render.clear(); render.render(quietas, c);
-    render.setRenderTarget(null); quietas.overrideMaterial.dispose(); quietas.overrideMaterial = null;
-    comunes.uMapa.value = z;
+  // La lámpara gira con quien mira, como si se volteara la campana sobre la mesa: ningún lado queda siempre a contraluz.
+  // La sombra se vuelve a dibujar solo cuando el ángulo cambió de verdad, con las piezas en su versión ligera.
+  const camaraSol = new T.OrthographicCamera(-25, 25, 21, -21, 1, 110), ARRIBA = new T.Vector3(0, 0, 1); camaraSol.up.copy(ARRIBA); camaraSol.layers.set(1);
+  const profundo = new T.DepthTexture(LADO_SOMBRA, LADO_SOMBRA, T.UnsignedIntType); profundo.compareFunction = T.LessEqualCompare; profundo.magFilter = profundo.minFilter = T.LinearFilter;
+  const mapa = new T.WebGLRenderTarget(LADO_SOMBRA, LADO_SOMBRA, { depthTexture: profundo }), tapar = new T.RawShaderMaterial({ glslVersion: T.GLSL3, vertexShader: SOMBRA, fragmentShader: NADA, side: T.DoubleSide, colorWrite: false });
+  let grados = NaN;
+  function alumbrar(az) {
+    if (Math.abs(az - grados) < GIRO_LUZ) return;
+    grados = az; sol.copy(lampara).applyAxisAngle(ARRIBA, az * Math.PI / 180);
+    camaraSol.position.set(0, 0, 4).addScaledVector(sol, 55); camaraSol.lookAt(0, 0, 4); camaraSol.updateMatrixWorld();
+    comunes.uSolar.value.multiplyMatrices(camaraSol.projectionMatrix, camaraSol.matrixWorldInverse);
+    for (const x of piezas.values()) x.malla.geometry = x.geometrias[1];
+    // Solo se limpia la profundidad: limpiar también el color costaba más que dibujar la sombra
+    quietas.overrideMaterial = tapar; render.setRenderTarget(mapa); render.clear(false, true, false); render.render(quietas, camaraSol); quietas.overrideMaterial = null;
+    comunes.uMapa.value = profundo;
   }
 
   const plano = new T.Mesh(new T.BufferGeometry().setAttribute("position", new T.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3)));
   plano.frustumCulled = false;
   const pase = (fragmentShader, uniforms) => new T.RawShaderMaterial({ glslVersion: T.GLSL3, vertexShader: PLANO, fragmentShader, uniforms, depthTest: false, depthWrite: false });
   const tam = { value: new T.Vector2() }, sale = { value: new T.Vector2() }, zs = { value: null };
-  const entintar = pase(ENTINTAR, { uClases: comunes.uClases, uPares: { value: texturaPares(modelo) }, uColor: { value: null }, uDato: { value: null }, uZ: zs, uPixel: { value: 0 } });
+  const entintar = pase(ENTINTAR, { uClases: comunes.uClases, uPares: { value: texturaPares(modelo) }, uColor: { value: null }, uDato: { value: null }, uZ: zs, uPixel: { value: 0 }, uBruma: { value: new T.Vector4(...AIRE, 30) } });
   const promediar = pase(PROMEDIAR, { uAhora: { value: null }, uAntes: { value: null }, uDato: { value: null }, uZ: zs, uVuelta: { value: new T.Matrix4() }, uTam: tam, uSale: sale, uTiembla: { value: new T.Vector2() }, uNuevo: { value: 1 } });
   const copiar = pase(COPIAR, { uAhora: { value: null }, uTam: sale });
   const sola = new T.Camera();
@@ -213,13 +235,20 @@ export function crearCel(lienzo, modelo) {
     fresca = true;
   }
 
-  function cuadro(t) {
+  // `vista`: hacia dónde ve la cámara (az, en grados) y a qué distancia está lo que mira (d)
+  function cuadro(t, vista) {
+    alumbrar(vista.az); entintar.uniforms.uBruma.value.w = vista.d - 5;
     comunes.uT.value = t; camara.updateMatrixWorld(); camara.getWorldDirection(comunes.uMira.value).negate();
     ahora.multiplyMatrices(camara.projectionMatrix, camara.matrixWorldInverse);
     const { x: w, y: h } = tam.value, P = camara.projectionMatrix, e8 = P.elements[8], e9 = P.elements[9], [dx, dy] = TEMBLOR[n++ % TEMBLOR.length];
     const vuelta = promediar.uniforms.uVuelta.value; vuelta.copy(ahora).invert().premultiply(previa); previa.copy(ahora);
     P.elements[8] += 2 * dx / w; P.elements[9] += 2 * dy / h; promediar.uniforms.uTiembla.value.set(dx, dy);
-    for (const x of piezas.values()) x.malla.geometry = x.geometrias[+(x.centro.distanceTo(camara.position) > LEJANIA)];
+    for (const x of piezas.values()) {
+      const d = x.centro.distanceTo(camara.position);
+      // La tierra y sus cámaras solo se ven desde su lado: del otro las tapa el disco
+      if (x.pared) x.malla.visible = x.centro.x * camara.position.x + x.centro.y * camara.position.y > x.pared * Math.hypot(x.centro.x, x.centro.y) * Math.hypot(camara.position.x, camara.position.y);
+      x.malla.geometry = x.geometrias[+(d > LEJANIA)]; x.malla.renderOrder = x.fijo ?? d;
+    }
     entintar.uniforms.uPixel.value = 2 * Math.tan(VISTA * Math.PI / 360) / h;
     render.setRenderTarget(g); render.clear(); render.render(quietas, camara); render.render(sueltas, camara);
     P.elements[8] = e8; P.elements[9] = e9;

@@ -42,19 +42,20 @@ _PECES = {587: "Perciformes", 1153: "Cypriniformes", 708: "Siluriformes", 537: "
           11500725: "Dipneusti", 119: "Myxini", 11881065: "Petromyzonti"}
 CORDADOS = 44  # una sola consulta a sus hijos cuenta aves, mamíferos, reptiles, anfibios y peces
 
-# id (el del modelo 3D) -> nombre, qué hay, grupo en latín y taxones de GBIF
+# id (el del modelo 3D) -> nombre, qué hay, grupo en latín y taxones de GBIF. En el orden del recorrido: la vuelta al anillo,
+# la espiral de terrazas y, bajo tierra, la vuelta de regreso
 SECCIONES = {
-    "aviario": ("Aviario", "De colibríes a avestruces", "Aves", {212: "Aves"}),
-    "orquidario": ("Orquidario", "Orquídeas", "Orchidaceae", {7689: "Orchidaceae"}),
-    "insectario": ("Insectario", "Insectos y arácnidos", "Insecta, Arachnida", {216: "Insecta", 367: "Arachnida"}),
-    "mariposario": ("Mariposario", "Mariposas y polillas", "Lepidoptera", {797: "Lepidoptera"}),
-    "sabana": ("Sabana", "Mamíferos", "Mammalia", {359: "Mammalia"}),
-    "moluscos": ("Moluscos", "Caracoles, pulpos y bivalvos", "Mollusca", {52: "Mollusca"}),
+    "acuario": ("Acuario", "Peces", "Actinopterygii, Elasmobranchii y otros", _PECES),
     "herpetario": ("Herpetario", "Reptiles y anfibios", "Squamata, Testudines, Crocodylia, Amphibia",
                    {11592253: "Squamata", 11418114: "Testudines", 11493978: "Crocodylia", 131: "Amphibia"}),
-    "acuario": ("Acuario", "Peces", "Actinopterygii, Elasmobranchii y otros", _PECES),
-    "botanico": ("Jardín botánico", "Plantas", "Plantae", {6: "Plantae"}),
+    "sabana": ("Sabana", "Mamíferos", "Mammalia", {359: "Mammalia"}),
+    "moluscos": ("Moluscos", "Caracoles, pulpos y bivalvos", "Mollusca", {52: "Mollusca"}),
     "cactario": ("Cactario", "Cactus", "Cactaceae", {2519: "Cactaceae"}),
+    "botanico": ("Jardín botánico", "Plantas", "Plantae", {6: "Plantae"}),
+    "insectario": ("Insectario", "Insectos y arácnidos", "Insecta, Arachnida", {216: "Insecta", 367: "Arachnida"}),
+    "mariposario": ("Mariposario", "Mariposas y polillas", "Lepidoptera", {797: "Lepidoptera"}),
+    "aviario": ("Aviario", "De colibríes a avestruces", "Aves", {212: "Aves"}),
+    "orquidario": ("Orquidario", "Orquídeas", "Orchidaceae", {7689: "Orchidaceae"}),
     "hongos": ("Hongos", "Hongos y líquenes", "Fungi", {5: "Fungi"}),
     "hormiguero": ("Hormiguero", "Hormigas", "Formicidae", {4342: "Formicidae"}),
     "laboratorio": ("Laboratorio", "Bacterias", "Bacteria", {3: "Bacteria"}),

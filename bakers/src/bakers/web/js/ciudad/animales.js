@@ -2,16 +2,29 @@
 // origen, y aquí se decide dónde está y hacia dónde mira. El aleteo lo hace la gráfica (`cel.js`); aquí sale su ángulo.
 import * as T from "../../vendor/three-r186/three.module.min.js";
 
-const V = (x, y, z) => new T.Vector3(x, y, z), ARRIBA = V(0, 0, 1), FRENTE = V(0, -1, 0);
-const { sin, cos, abs, max, min, hypot, floor } = Math;
-const DOMO = { x: 9.8, y: .4, piso: 7.5, r: 2.35 }, JAULA = { x: -15, y: .15, r: 1.15 }, PANAL = { x: 4.9, y: -1.5 };
-const TANQUES = [[4.68, .82], [6.4, .99], [8.16, .82]].map(([x, r]) => ({ x, r: r - .42, y: -2.42 }));
+const V = (x, y, z) => new T.Vector3(x, y, z), ARRIBA = V(0, 0, 1);
+const { sin, cos, abs, max, min, hypot, floor, atan2, PI } = Math;
+// En metros de cada pabellón, como se modeló: x a la derecha, y hacia el árbol. `marcos` dice dónde quedó en el anillo
+const DOMO = { piso: .57, r: 2.8 }, JAULA = { y: -.6, r: 1.55 }, PANAL = { y: .6, r: 2.5 };
+const TANQUES = [[-2, .47], [0, .66], [2.05, .47]].map(([x, r]) => ({ x, r, y: .21 }));
 const PASO_HORMIGA = .42;  // m/s: a escala del árbol
+
+// Del pabellón al mundo y de regreso. Con `dobla`, su x sigue la curva del anillo
+function afuera(m, s) {
+  const x = s.x * m.e, y = s.y * m.e, q = m.dobla ? m.a + x / m.r : m.a, r = m.r - y, lado = m.dobla ? 0 : x;
+  return s.set(r * cos(q) - lado * sin(q), r * sin(q) + lado * cos(q), m.z + s.z * m.e);
+}
+function adentro(m, p) {
+  const z = (p.z - m.z) / m.e;
+  if (m.dobla) { const q = atan2(p.y, p.x) - m.a; return V((q - 2 * PI * Math.round(q / (2 * PI))) * m.r / m.e, (m.r - hypot(p.x, p.y)) / m.e, z); }
+  return V((p.y * cos(m.a) - p.x * sin(m.a)) / m.e, (m.r - p.x * cos(m.a) - p.y * sin(m.a)) / m.e, z);
+}
 
 export function crearAnimales(cel, modelo) {
   const lista = [...cel.piezas].filter(([k]) => k.startsWith("bicho ")).map(([k, p], i) => {
-    const o = V().fromArray(p.pose, 12), escala = hypot(...p.pose.slice(0, 3));
-    return { clase: k.split(" ")[1], p, o, escala, i, fase: i * 2.399, sec: p.sec };
+    const clase = k.split(" ")[1], marco = clase === "hormiga" ? { ...modelo.hormiguero, z: 0, e: 1, dobla: true } : modelo.marcos[p.sec];
+    const mundo = V().fromArray(p.pose, 12), o = marco ? adentro(marco, mundo) : mundo, escala = hypot(...p.pose.slice(0, 3));
+    return { clase, p, o, marco, escala, i, fase: i * 2.399, sec: p.sec };
   });
   const de = (c) => lista.filter(b => b.clase === c);
   const pos = V(), otra = V(), x = V(), y = V(), z = V();
@@ -29,33 +42,38 @@ export function crearAnimales(cel, modelo) {
   }
   // Rumbo por diferencia: dónde va a estar en un instante menos dónde está
   const rumbo = V(), luego = V();
-  function seguir(camino, t, b) { camino(t, b, pos); camino(t + .04, b, luego); return rumbo.subVectors(luego, pos); }
+  function seguir(camino, t, b) {
+    camino(t, b, pos); camino(t + .04, b, luego);
+    if (b.marco) { afuera(b.marco, pos); afuera(b.marco, luego); }
+    return rumbo.subVectors(luego, pos);
+  }
 
   const enDomo = (t, b, s) => {
     const f = b.fase, w = .5 + .25 * sin(f * 3);
     s.set(b.o.x + .55 * sin(t * w + f), b.o.y + .45 * sin(t * w * 1.3 + f * 2), b.o.z + .35 * sin(t * w * 1.7 + f) + .05 * sin(t * 7 + f));
-    const dx = s.x - DOMO.x, dy = s.y - DOMO.y, r = hypot(dx, dy), cabe = DOMO.r * Math.sqrt(max(.05, 1 - max(0, (s.z - 8.6) / 3) ** 2));
-    if (r > cabe) { s.x = DOMO.x + dx * cabe / r; s.y = DOMO.y + dy * cabe / r; }
+    const r = hypot(s.x, s.y), cabe = DOMO.r * Math.sqrt(max(.05, 1 - max(0, (s.z - 1.88) / 3.57) ** 2));
+    if (r > cabe) { s.x *= cabe / r; s.y *= cabe / r; }
     s.z = max(s.z, DOMO.piso);
   };
-  const suelta = (t, b, s) => {
-    const f = b.fase; s.set(b.o.x + 1.5 * sin(t * .31 + f), b.o.y - .3 + .5 * sin(t * .43 + f), b.o.z + .7 * sin(t * .53 + f * 2) + .10 * sin(t * 6 + f));
+  const suelta = (t, b, s) => {  // cerca de donde nació, a lo largo del anillo
+    const f = b.fase, q = atan2(b.o.y, b.o.x) + .11 * sin(t * .31 + f), r = hypot(b.o.x, b.o.y) + .5 * sin(t * .43 + f);
+    s.set(r * cos(q), r * sin(q), b.o.z + .7 * sin(t * .53 + f * 2) + .10 * sin(t * 6 + f));
   };
   const enJaula = (t, b, s) => {
     const a = (b.i % 2 ? 1 : -1) * t * (.55 + .08 * (b.i % 3)) + b.fase;
-    s.set(JAULA.x + JAULA.r * cos(a), JAULA.y + JAULA.r * .8 * sin(a), b.o.z + .18 * sin(t * .8 + b.fase));
+    s.set(JAULA.r * cos(a), JAULA.y + JAULA.r * .8 * sin(a), b.o.z + .24 * sin(t * .8 + b.fase));
   };
-  const libre = (t, b, s) => {  // óvalos largos por delante del árbol, cada quien a su altura
-    const n = b.i % 9, a = (n % 2 ? 1 : -1) * t * (.20 + .03 * (n % 4)) + b.fase, rx = 6 + n % 4;
-    s.set(max(-15, min(15, b.o.x * .8)) + rx * cos(a), -4.6 + .9 * sin(a), 7.6 + (n * .618 % 1) * 3.4 + .5 * sin(a * 2 + n));
+  const libre = (t, b, s) => {  // le dan la vuelta entera al árbol, por fuera de las terrazas, cada quien a su altura
+    const n = b.i % 9, a = (n % 3 ? 1 : -1) * t * (.13 + .02 * (n % 4)) + b.fase, r = 12.6 + 3 * (n * .382 % 1) + .8 * sin(a * 3 + n);
+    s.set(r * cos(a), r * sin(a), 5 + (n * .618 % 1) * 5 + .6 * sin(a * 2 + n));
   };
-  const enPanal = (t, b, s) => {
-    const a = t * (1.1 + .12 * (b.i % 4)) + b.fase;
-    s.set(PANAL.x + 2.3 * cos(a) , PANAL.y + .35 * sin(a * 2), b.o.z + .5 * sin(a * 1.4) + .04 * sin(t * 9));
+  const enPanal = (t, b, s) => {  // alrededor de la colmena
+    const a = (b.i % 2 ? 1 : -1) * t * (1.0 + .12 * (b.i % 4)) + b.fase;
+    s.set(PANAL.r * cos(a), PANAL.y + PANAL.r * .7 * sin(a), b.o.z + .5 * sin(a * 1.4) + .04 * sin(t * 9));
   };
   const enTanque = (t, b, s) => {
     const q = TANQUES.reduce((m, c) => abs(c.x - b.o.x) < abs(m.x - b.o.x) ? c : m), a = (b.i % 2 ? 1 : -1) * t * (.45 + .1 * (b.i % 3)) + b.fase;
-    s.set(q.x + q.r * cos(a), q.y + .20 * sin(a), b.o.z + .06 * sin(t * .9 + b.fase));
+    s.set(q.x + q.r * cos(a), q.y + .24 * sin(a), b.o.z + .07 * sin(t * .9 + b.fase));
   };
 
   // ---- hormigas: caminan por los túneles y se detienen un momento en cada cámara
@@ -91,8 +109,9 @@ export function crearAnimales(cel, modelo) {
     b.s += dt * PASO_HORMIGA * (1 + .2 * sin(b.fase));
     const s = alReves ? e.largo - b.s : b.s, [px, pz] = en(e, s), [qx, qz] = en(e, s + (alReves ? -.06 : .06));
     if (hypot(qx - px, qz - pz) > 1e-4) b.dir.lerp(otra.set(qx - px, 0, qz - pz).normalize(), min(1, dt * 9)).normalize();
-    pos.set(px, modelo.yf - .30, pz);
-    poner(b, b.dir, FRENTE);
+    const w = b.marco.a + px / b.marco.r;  // el túnel está en la pared redonda
+    afuera(b.marco, pos.set(px, -.30, pz));
+    poner(b, V(-sin(w) * b.dir.x, cos(w) * b.dir.x, b.dir.z), V(cos(w), sin(w), 0));
     if (b.s >= e.largo) { b.antes = b.arista; b.nudo = alReves ? e.a : e.b; b.arista = null; b.espera = Math.random() < .5 ? 0 : .6 + Math.random() * 2; }
   }
 
@@ -102,7 +121,8 @@ export function crearAnimales(cel, modelo) {
       const f = b.fase;
       if (b.clase === "mariposa") {
         const a = seguir(b.sec === "mariposario" ? enDomo : suelta, t, b).setLength(.6).add(otra.set(0, 0, .45));  // vuela con la cabeza en alto
-        poner(b, a, lomo.set(.25 * sin(f), -.85, .5), "z");
+        const q = atan2(pos.y, pos.x) + .28 * sin(f);
+        poner(b, a, lomo.set(.88 * cos(q), .88 * sin(q), .5), "z");  // las alas, hacia quien pasa por fuera
         b.p.uAleteo.value = .28 + 1.0 * sin(t * (9 + 2 * sin(f)) + f) ** 2;
       } else if (b.clase === "ave") {
         const jaula = b.sec === "aviario", a = seguir(jaula ? enJaula : libre, t, b);

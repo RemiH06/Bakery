@@ -2,22 +2,23 @@
 // con conteos y especies de verdad. En la URL va lo que se ve (?s=sección&e=especie), así el botón de atrás funciona.
 import { api, el, enlace, listaMaquinas, poner } from "../util.js";
 
-// Hacia dónde mira la cámara en cada sección (metros del modelo; `caja` es lo que tiene que caber: ancho y alto)
-const GENERAL = { x: 0, y: 0, z: 4.7, az: 0, el: 15.7, d: 38, media: 21, giro: 17 };
+// Hacia dónde mira la cámara en cada sección (`camara.js` explica las medidas; `caja` es lo que tiene que caber: ancho y alto).
+// El ángulo es el del pabellón en el anillo, así que cada sección se ve con el árbol y el otro lado del zoológico atrás
+const GENERAL = { r: 0, z: 2.8, az: -16, el: 16, d: 43, angosta: 50 };
 const VISTAS = {
-  aviario: { x: -15, y: .6, z: 9.1, az: -14, el: 9, caja: [5.6, 6.6], fondo: 2 },
-  orquidario: { x: -9.4, y: .3, z: 6.8, az: 8, el: 15, caja: [6.8, 4.2], fondo: 2.5 },
-  insectario: { x: 4.8, y: -.4, z: 8.2, az: -12, el: 4, caja: [6, 6.4], fondo: 1 },
-  mariposario: { x: 9.8, y: .4, z: 8.3, az: 14, el: 9, caja: [7.4, 6], fondo: 2.5 },
-  sabana: { x: 14, y: 10.2, z: 1.6, az: 10, el: 27, caja: [14, 6], fondo: 1 },
-  moluscos: { x: 11.5, y: 2.3, z: .8, az: 0, el: 48, caja: [5.6, 3.2], fondo: .4 },
-  herpetario: { x: 14.7, y: -2.6, z: 1.3, az: -16, el: 26, caja: [8.6, 4.8], fondo: 1.5 },
-  acuario: { x: 6.4, y: -2.6, z: 1.7, az: 14, el: 20, caja: [6.8, 4.6], fondo: 1.4 },
-  botanico: { x: -7.8, y: -.6, z: 1.5, az: -10, el: 23, caja: [10.8, 5], fondo: 2 },
-  cactario: { x: -16.2, y: -2.6, z: 1.3, az: -14, el: 24, caja: [8.4, 4.8], fondo: 1.5 },
-  hongos: { x: -11.6, y: -5, z: -2.8, az: -8, el: 5, caja: [11.6, 4.8], fondo: 1.5 },
-  hormiguero: { x: .2, y: -6.4, z: -2.7, az: 0, el: 4, caja: [9.6, 6], fondo: .5 },
-  laboratorio: { x: 11.5, y: -5, z: -2.8, az: 8, el: 5, caja: [11.8, 4.8], fondo: 1.5 },
+  acuario: { a: 40, r: 12.4, z: 1.9, az: 4, el: 15, caja: [8.6, 5], fondo: 1.5 },
+  herpetario: { a: 86, r: 12.6, z: 1.3, az: -6, el: 21, caja: [9.4, 4.8], fondo: 1.5 },
+  sabana: { a: 153, r: 12, z: 1.7, az: -10, el: 17, caja: [13, 6], fondo: 1 },
+  moluscos: { a: 215, r: 12.6, z: 1.1, az: -4, el: 25, caja: [8.8, 4.4], fondo: 1 },
+  cactario: { a: 260, r: 12.6, z: 1.4, az: 4, el: 18, caja: [9.4, 4.8], fondo: 1.5 },
+  botanico: { a: 313, r: 12.4, z: 1.7, az: -8, el: 18, caja: [9.6, 5], fondo: 1.5 },
+  orquidario: { a: 213.6, r: 9, z: 4.8, az: -12, el: 12, caja: [7, 4.6], fondo: 2 },
+  insectario: { a: 303.6, r: 9.6, z: 7.3, az: -10, el: 5, caja: [6.4, 6.2], fondo: 1.5 },
+  mariposario: { a: 33.6, r: 9, z: 8.4, az: 10, el: 9, caja: [7.6, 6], fondo: 2.5 },
+  aviario: { a: 123.6, r: 9, z: 10.4, az: -10, el: 6, caja: [6.4, 6.6], fondo: 2 },
+  laboratorio: { a: 86, r: 16.4, z: -2.9, az: -9, el: 7, caja: [11.4, 5], fondo: 1 },
+  hormiguero: { a: 0, r: 17.5, z: -2.6, az: 7, el: 8, caja: [9.8, 6], fondo: .5 },
+  hongos: { a: 260, r: 16.4, z: -2.9, az: 9, el: 7, caja: [11.2, 5], fondo: 1 },
 };
 const ESTADO = { LC: "Preocupación menor", NT: "Casi amenazada", VU: "Vulnerable", EN: "En peligro", CR: "En peligro crítico",
   EW: "Extinta en vida silvestre", EX: "Extinta", DD: "Datos insuficientes" };
@@ -148,6 +149,7 @@ async function montar() {
   // Baja la resolución si no alcanza; la sube una vez si sobra, y si con esa se traba ya no insiste
   function vigilar(ms) {
     if (ms > 90) return;  // la pestaña volvió o el navegador se detuvo: no cuenta
+    if (camara.volando) { tiempos = []; techo = ESCALAS.length - 1; return; }  // un vuelo dura poco; al llegar se vuelve a medir
     tiempos.push(ms);
     if (tiempos.length < 60) return;
     const medio = tiempos.reduce((a, b) => a + b) / tiempos.length;
@@ -161,7 +163,7 @@ async function montar() {
     if (!quieto) { reloj += dt; mover(reloj, dt); }
     const cambio = camara.paso(dt, quieto);
     for (const [, p] of cel.piezas) { const va = p.sec && p.sec === encima && encima !== seccion ? .16 : 0; p.uToca.value += (va - p.uToca.value) * (quieto ? 1 : Math.min(1, dt * 12)); }
-    cel.cuadro(reloj);
+    cel.cuadro(reloj, camara.ahora);
     if (cambio) pendientes = QUIETO;
     // Con movimiento reducido se dibuja hasta que la imagen queda lisa y se detiene
     pedido = !quieto || pendientes-- > 0 ? requestAnimationFrame(vuelta) : 0;
@@ -204,7 +206,8 @@ async function montar() {
   if (!reducido.matches) mover(0, 0);
   return {
     ver(s, instante) { camara.ver(VISTAS[s] ?? GENERAL, { instante: instante || reducido.matches }); encima = ""; medir(); },
-    estado: () => ({ escala: ESCALAS[escala], ancho: cel.tam.x, alto: cel.tam.y }),
+    girar(dx) { camara.girar(dx, 0); despertar(); },
+    estado: () => ({ az: Math.round(camara.ahora.az), escala: ESCALAS[escala], ancho: cel.tam.x, alto: cel.tam.y }),
   };
 }
 
@@ -215,6 +218,8 @@ async function arrancar() {
   abrir.addEventListener("click", () => desplegar(nav.hidden));
   addEventListener("popstate", () => { leerURL(); mostrar(); });
   addEventListener("keydown", (ev) => {
+    const flecha = { ArrowLeft: 1, ArrowRight: -1 }[ev.key];
+    if (flecha && escena && !ev.altKey && !ev.ctrlKey && !ev.metaKey) escena.girar(flecha * 70);  // dar la vuelta sin ratón
     if (ev.key !== "Escape") return;
     if (!nav.hidden) { desplegar(false); abrir.focus(); } else if (especie) ir(seccion); else if (seccion) ir("");
   });
