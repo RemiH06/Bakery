@@ -45,6 +45,7 @@ Configuración (TOML, fuera del repo: trae nombres del tailnet), en `~/.bakers/a
 """
 import argparse
 import fnmatch
+import hashlib
 import json
 import os
 import re
@@ -80,7 +81,7 @@ JOBS = Path.home() / "bakery-jobs"  # logs de job.ps1
 LATIDOS = Path(os.environ.get("BAKERY_LATIDOS") or (Path.home() / ".bakers" / "latidos" if WINDOWS else "/var/lib/bakery/latidos"))
 PROYECTO_BASE = "bakery"
 TIPOS = {".html": "text/html", ".css": "text/css", ".js": "text/javascript", ".woff2": "font/woff2",
-         ".svg": "image/svg+xml", ".txt": "text/plain"}  # lo que se sirve de `web/`
+         ".svg": "image/svg+xml", ".txt": "text/plain", ".bin": "application/octet-stream"}  # lo que se sirve de `web/`
 _URL = re.compile(r"https://[\w.-]+(:\d{1,5})?", re.ASCII)  # sin ruta: también entra a la CSP
 _ACCION = threading.Lock()  # una acción a la vez: dos clics seguidos no lanzan dos reinicios
 
@@ -1074,8 +1075,8 @@ def servir_eventos(handler: BaseHTTPRequestHandler, cfg: Config, consulta: dict,
 def csp(urls) -> str:
     """Solo deja conectar a quien sirve la página y a esas máquinas (el navegador les habla directo)."""
     conectar = " ".join(["'self'", *sorted(set(urls))])
-    return ("default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; "
-            f"connect-src {conectar}; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
+    return ("default-src 'self'; script-src 'self'; style-src 'self'; "
+            f"img-src {conectar}; connect-src {conectar}; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
 
 
 def estaticos(carpeta) -> dict[str, object]:
@@ -1094,6 +1095,14 @@ def lista_maquinas(cfg: Config) -> dict:
     return {"local": cfg.nombre, "agentes": cfg.agentes, "panel": cfg.panel}
 
 
+class Servidor(ThreadingHTTPServer):
+    # La página pide sus módulos y fotos de golpe; con la cola de 5 de la librería, las que no caben se rechazan
+    request_queue_size = 64
+    # En Windows, SO_REUSEADDR deja que un segundo servidor haga bind al mismo puerto sin error y el
+    # viejo (huérfano, con código anterior) se queda con las conexiones: mejor que el nuevo falle
+    allow_reuse_address = not WINDOWS
+
+
 class Base(BaseHTTPRequestHandler):
     """Respuestas y CORS del panel y del agente: solo los `origenes` de la configuración leen desde otra página."""
     cfg: Config = Config("")
@@ -1109,14 +1118,17 @@ class Base(BaseHTTPRequestHandler):
         return [("Vary", "Origin"), *([("Access-Control-Allow-Origin", o)] if o else [])]
 
     def _responder(self, codigo: int, cuerpo: dict | str | bytes | None, tipo: str = "application/json",
-                   cache: str = "no-store") -> None:
+                   cache: str = "no-store", etag: str | None = None) -> None:
         if isinstance(cuerpo, dict):
             cuerpo = json.dumps(cuerpo, ensure_ascii=False)
         datos = cuerpo.encode() if isinstance(cuerpo, str) else cuerpo or b""
         self.send_response(codigo)
-        self.send_header("Content-Type", tipo if tipo.startswith("font/") else f"{tipo}; charset=utf-8")
-        self.send_header("Content-Length", str(len(datos)))
+        self.send_header("Content-Type", tipo if tipo.startswith(("font/", "image/", "application/octet")) else f"{tipo}; charset=utf-8")
+        if codigo != 304:  # sin cuerpo: un 0 diría que el archivo está vacío
+            self.send_header("Content-Length", str(len(datos)))
         self.send_header("Cache-Control", cache)
+        if etag:
+            self.send_header("ETag", etag)
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")  # un enlace a Instagram no se lleva la URL del panel
         self.send_header("Content-Security-Policy", self.csp)
@@ -1140,7 +1152,12 @@ class Base(BaseHTTPRequestHandler):
         # Las fuentes y las librerías (con su versión en la ruta) no cambian; el resto se revalida en cada carga para
         # que un `git pull` se vea de inmediato
         cache = "public, max-age=604800, immutable" if nombre.startswith(("fuentes/", "vendor/")) else "no-cache"
-        self._responder(200, x.read_bytes(), TIPOS[Path(nombre).suffix], cache)
+        datos, tipo = x.read_bytes(), TIPOS[Path(nombre).suffix]
+        etag = f'"{hashlib.blake2b(datos, digest_size=12).hexdigest()}"'  # un modelo 3D pesa más de 1 MB: si no cambió, no viaja
+        if self.headers.get("If-None-Match") == etag:
+            self._responder(304, None, tipo, cache, etag)
+        else:
+            self._responder(200, datos, tipo, cache, etag)
         return True
 
     def do_OPTIONS(self) -> None:  # preflight: solo se contesta a los orígenes de la lista
@@ -1275,7 +1292,7 @@ def main(argv: list[str] | None = None) -> None:
         _Agente.web, _Agente.csp = estaticos(cfg.pagina), csp([*cfg.agentes.values(), cfg.panel])
     muestrear()
     vigilar(cfg)
-    servidor = ThreadingHTTPServer(("127.0.0.1", a.puerto), _Agente)
+    servidor = Servidor(("127.0.0.1", a.puerto), _Agente)
     print(f"Agente de {cfg.nombre} en http://127.0.0.1:{a.puerto} ({len(cfg.servicios)} servicios, {len(cfg.acciones)} con acciones)",
           flush=True)
     servidor.serve_forever()
