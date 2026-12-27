@@ -1,11 +1,7 @@
-/* Bakerland: los mismos letreros de LinNeo (linneo.css) sobre el atardecer de la ciudad. Aquí va solo lo que es suyo.
-   Los estados llevan siempre su palabra; el color y la marca nada más ayudan. Contraste sobre la crema: rojo 6.0, naranja 5.0, verde 5.5. */
-.ciudad { --rojo: #A3201C; --ambar: #8F4A00; --verde: #2F6240; background: #F0A583; }
+/* Bakerland: los mismos letreros de LinNeo (linneo.css) sobre el atardecer de la ciudad. Aquí va solo lo que es suyo; lo que
+   comparte con sus salas (los estados, los procesos y las medidas) está en estados.css. */
+.ciudad { background: #F0A583; }
 .ciudad .letrero { max-width: min(360px, calc(100vw - 2 * var(--hueco))); }
-#resumen { display: grid; gap: 3px; margin-top: 4px; }
-#resumen button { font: inherit; background: none; border: 0; padding: 2px 0; min-height: 24px; text-align: left; text-decoration: underline; text-underline-offset: 3px; }
-#resumen button:hover { background: var(--vela); }
-
 /* La lista: nombre y estado en palabras, con la misma marca que las filas de la cédula */
 #edificios { margin: 10px -8px -4px; overflow-y: auto; overscroll-behavior: contain; min-height: 0; }
 #edificios ul { list-style: none; margin: 0; padding: 0; }
@@ -14,20 +10,7 @@
 #edificios [aria-current] { font-weight: 700; color: var(--vino); }
 #edificios span:last-child { color: var(--cafe); font-size: 15px; text-align: right; }
 
-[data-animo="fallo"] :is(strong, span:last-child) { color: var(--rojo) !important; font-weight: 700; }
-:is([data-animo="atrasado"], [data-animo="espera"]) :is(strong, span:last-child) { color: var(--ambar) !important; font-weight: 700; }
 #edificios [data-animo] :is(span:first-child) { color: inherit; }
-
-.procesos { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
-.procesos li { padding-top: 9px; border-top: 2px solid var(--tinta); overflow-wrap: anywhere; }
-.procesos li > p:first-child { display: flex; justify-content: space-between; align-items: baseline; gap: 14px; }
-.procesos li > p:first-child span { flex: none; font-size: 15px; color: var(--cafe); }
-.procesos [data-animo="corre"] > p:first-child span { color: var(--verde); font-weight: 700; }
-.procesos strong { font-weight: 700; color: var(--tinta) !important; }
-.medidas { grid-template-columns: 1fr auto; }
-.medidas dd { font-variant-numeric: lining-nums tabular-nums; text-align: right; }
-.medidas .barra { grid-column: 1 / -1; line-height: 0; padding-bottom: 6px; }
-.medidas meter { width: 100%; height: 12px; }
 
 /* Al entrar a un edificio la ciudad se va a oscuras; el interior abre con su propia luz */
 .ciudad::after { content: ""; position: fixed; inset: 0; background: var(--tinta); opacity: 0; pointer-events: none; z-index: 5; }

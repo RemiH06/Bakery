@@ -1,0 +1,22 @@
+/* Los estados, los procesos y las medidas, iguales en la ciudad y en sus salas. El estado lleva siempre su palabra; el color y la marca
+   nada más ayudan. Contraste sobre la crema: rojo 6.0, naranja 5.0, verde 5.5. */
+:root { --rojo: #A3201C; --ambar: #8F4A00; --verde: #2F6240; }
+#resumen { display: grid; gap: 3px; margin-top: 4px; }
+#resumen button { font: inherit; background: none; border: 0; padding: 2px 0; min-height: 24px; text-align: left; text-decoration: underline; text-underline-offset: 3px; }
+#resumen button:hover { background: var(--vela); }
+
+[data-animo="fallo"] :is(strong, span:last-child) { color: var(--rojo) !important; font-weight: 700; }
+:is([data-animo="atrasado"], [data-animo="espera"]) :is(strong, span:last-child) { color: var(--ambar) !important; font-weight: 700; }
+.dice strong { color: var(--cafe); }
+.dice[data-animo="corre"] strong { color: var(--verde); }
+
+.procesos { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.procesos li { padding-top: 9px; border-top: 2px solid var(--tinta); overflow-wrap: anywhere; }
+.procesos li > p:first-child { display: flex; justify-content: space-between; align-items: baseline; gap: 14px; }
+.procesos li > p:first-child span { flex: none; font-size: 15px; color: var(--cafe); }
+.procesos [data-animo="corre"] > p:first-child span { color: var(--verde); font-weight: 700; }
+.procesos strong { font-weight: 700; color: var(--tinta) !important; }
+.medidas { grid-template-columns: 1fr auto; }
+.medidas dd { font-variant-numeric: lining-nums tabular-nums; text-align: right; }
+.medidas .barra { grid-column: 1 / -1; line-height: 0; padding-bottom: 6px; }
+.medidas meter { width: 100%; height: 12px; }
