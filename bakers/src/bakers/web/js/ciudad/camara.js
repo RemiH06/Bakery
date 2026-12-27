@@ -36,6 +36,7 @@ export function crearCamara(camara) {
 
   return {
     ahora,
+    get lista() { return !!base; },  // hasta la primera `ver` no hay nada que dibujar ni que girar
     get volando() { return avance < 1; },
     ver(vista, { instante = false } = {}) {
       const general = vista.a === undefined, yo = base ? ahora.az : vista.az ?? 0;
@@ -52,13 +53,14 @@ export function crearCamara(camara) {
     // Tamaño del lienzo y cuánto le tapa la cédula, en pixeles de CSS
     medir(w, h, x, y) { ancho = w; alto = h; hueco = { x, y }; camara.aspect = w / h; },
     girar(dx, dy) {
+      if (!base) return;
       sola = false;
       const libre = base.d !== undefined;
       pide.az -= dx * (libre ? .22 : .16);
       if (!libre) pide.az = entre(pide.az, -TOPES.az, TOPES.az);
       pide.el = entre(pide.el + dy * .12, -TOPES.abajo - (libre ? 9 : 0), TOPES.arriba);
     },
-    acercar(k) { sola = false; pide.z = entre(pide.z * k, TOPES.cerca, base.d ? base.tope ?? 1.45 : TOPES.lejos); },
+    acercar(k) { if (!base) return; sola = false; pide.z = entre(pide.z * k, TOPES.cerca, base.d ? base.tope ?? 1.45 : TOPES.lejos); },
     // Un paso; dice si la imagen cambió
     paso(dt, instante) {
       const k = instante ? 1 : 1 - Math.exp(-dt * SUAVE);

@@ -40,7 +40,8 @@ export function crearVisor(lienzo, { cel, camara, reducido, tapa, actual, mover,
     // Con movimiento reducido se dibuja hasta que la imagen queda lisa y se detiene
     pedido = !quieto || pendientes-- > 0 ? requestAnimationFrame(vuelta) : 0;
   }
-  function despertar() { pendientes = QUIETO; if (!pedido && !document.hidden) { antes = performance.now(); pedido = requestAnimationFrame(vuelta); } }
+  // Los datos pueden llegar después que el modelo: el ciclo arranca con la primera vista, no antes
+  function despertar() { pendientes = QUIETO; if (!pedido && camara.lista && !document.hidden) { antes = performance.now(); pedido = requestAnimationFrame(vuelta); } }
   document.addEventListener("visibilitychange", () => { if (document.hidden) { cancelAnimationFrame(pedido); pedido = 0; } else despertar(); });
   reducido.addEventListener("change", despertar);
   new ResizeObserver(medir).observe(lienzo);
