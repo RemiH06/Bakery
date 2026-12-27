@@ -59,9 +59,10 @@ def _cola_de(ruta: Path, n: int = RENGLONES) -> list[str]:
 def datos(logs: Path | None = None) -> dict:
     """Todo lo que muestra el panel. La marcha puede faltar si llama-swap no responde."""
     try:
-        marcha = core.estado()["marcha"]
+        e = core.estado()
+        marcha, cargados = e["marcha"], e["cargados"]
     except BakerError as err:
-        marcha = f"sin respuesta: {str(err)[-120:]}"
+        marcha, cargados = f"sin respuesta: {str(err)[-120:]}", None
     items = [{"clave": k, **{c: i.get(c) for c in ("url", "estado", "seccion", "etiqueta", "intentos",
                                                      "intentos_analisis", "error", "clase",
                                                      "enviado", "descargado", "procesado")},
@@ -74,7 +75,8 @@ def datos(logs: Path | None = None) -> dict:
         except json.JSONDecodeError:
             continue
     resumen = cola.estado()
-    return {"resumen": resumen, "tope": resumen["tope"], "tope_rango": cola.TOPE, "marcha": marcha, "libre_gb": round(cola._libre_gb()),
+    return {"resumen": resumen, "tope": resumen["tope"], "tope_rango": cola.TOPE, "marcha": marcha, "cargados": cargados,
+            "libre_gb": round(cola._libre_gb()),
             "min_libre": cola.MIN_LIBRE, "items": items, "errores": errores[::-1],
             "logs": {n: _cola_de(logs / f"{n}.log") for n in LOGS if (logs / f"{n}.log").is_file()} if logs else {}}
 

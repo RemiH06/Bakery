@@ -3,7 +3,7 @@ import subprocess
 import sys
 import threading
 from dataclasses import replace
-from http.server import ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import httpx
@@ -597,3 +597,71 @@ def test_en_linea_lee_tailscale(monkeypatch):
     assert agente._en_linea() == {"pixi": True, "tel": False}
     estado["Self"]["Online"] = False  # la que está sin red es esta: no se juzga a nadie
     assert agente._en_linea() is None
+
+
+def test_red_sin_direcciones_ni_duenos(monkeypatch):
+    estado = {"Self": {"DNSName": "fresa.red.ts.net.", "OS": "linux", "Online": True, "TailscaleIPs": ["100.1.2.3"]},
+              "Peer": {"k": {"DNSName": "Pixi.red.ts.net.", "OS": "windows", "Online": True, "LastSeen": "0001-01-01T00:00:00Z", "UserID": 7},
+                       "j": {"DNSName": "cel.red.ts.net.", "OS": "android", "Online": False, "LastSeen": "2026-12-01T10:00:00Z"}}}
+    monkeypatch.setattr(agente, "_correr", lambda *a: json.dumps(estado))
+    r = agente.red(agente.Config("fresa"))
+    assert [(m["nombre"], m["en_linea"], m["visto"]) for m in r["maquinas"]] == [
+        ("fresa", True, None), ("cel", False, "2026-12-01T10:00:00Z"), ("pixi", True, None)]
+    assert r["dns"] is None and r["errores"] == [] and "100.1" not in json.dumps(r) and "ts.net" not in json.dumps(r)
+    monkeypatch.setattr(agente, "_correr", lambda *a: (_ for _ in ()).throw(agente.AgenteError("no hay tailscale", 502)))
+    r = agente.red(agente.Config("fresa"))
+    assert r["maquinas"] == [] and r["errores"] == ["no hay tailscale"]
+
+
+def test_adguard_solo_totales_y_sin_insistir(tmp_path, monkeypatch):
+    pedidos, bien = [], [True]
+
+    class Guardia(BaseHTTPRequestHandler):
+        def do_GET(self):
+            pedidos.append((self.path, self.headers.get("Authorization")))
+            self.send_response(200 if bien[0] else 401)
+            self.end_headers()
+            if bien[0]:
+                self.wfile.write(json.dumps({"time_units": "days", "dns_queries": [100, 40], "blocked_filtering": [9, 4],
+                                             "replaced_safebrowsing": [1, 1], "replaced_parental": [0, 0],
+                                             "top_queried_domains": [{"secreto.example": 3}]}).encode())
+
+        def log_message(self, *a):
+            pass
+    s = ThreadingHTTPServer(("127.0.0.1", 0), Guardia)
+    threading.Thread(target=s.serve_forever, daemon=True).start()
+    monkeypatch.setattr(agente, "_correr", lambda *a: "{}")
+    monkeypatch.setattr(agente, "_rechazo", [])
+    archivo = tmp_path / "adguard"
+    archivo.write_text(f"ADGUARD_URL=http://127.0.0.1:{s.server_address[1]}\nADGUARD_USUARIO=a\nADGUARD_CLAVE=b=c\n", "utf-8")
+    cfg = agente.Config("fresa", adguard=archivo)
+    r = agente.red(cfg)
+    assert r["dns"] == {"consultas": 40, "bloqueadas": 5, "dias": 2, "consultas_todo": 140, "bloqueadas_todo": 15}
+    assert pedidos == [("/control/stats", "Basic YTpiPWM=")] and "secreto" not in json.dumps(r)
+    bien[0] = False
+    assert agente.red(cfg)["errores"] == ["AdGuard respondió 401"]
+    assert agente.red(cfg)["dns"] is None and len(pedidos) == 2  # con el mismo archivo no vuelve a preguntar
+    s.shutdown()
+    archivo.write_text("ADGUARD_URL=http://10.0.0.2:80\nADGUARD_USUARIO=a\nADGUARD_CLAVE=b\n", "utf-8")  # la clave no sale de la máquina
+    monkeypatch.setattr(agente, "_rechazo", [])
+    assert "loopback" in agente.red(cfg)["errores"][0]
+
+
+def test_peso_de_las_carpetas(tmp_path, monkeypatch):
+    monkeypatch.setattr(agente, "_pesos", {})
+    (tmp_path / "a" / "b").mkdir(parents=True)
+    (tmp_path / "a" / "x").write_bytes(b"0" * 3000)
+    (tmp_path / "a" / "b" / "y").write_bytes(b"0" * 500)
+    (tmp_path / "z").write_bytes(b"0" * 70)
+    assert (agente._pesa(tmp_path / "a"), agente._pesa(tmp_path / "z"), agente._pesa(tmp_path / "nada")) == (3500, 70, 0)
+    archivo = tmp_path / "c.toml"
+    archivo.write_text(f"[carpetas]\nModelos = '{(tmp_path / 'a').as_posix()}'\n'Mis cosas' = ['{(tmp_path / 'z').as_posix()}']\n", "utf-8")
+    cfg = agente.cargar(archivo)
+    assert "carpetas" not in agente.recursos()["disco"]  # sin pesar todavía, no hay ceros que confundan
+    monkeypatch.setattr(agente, "_pesa", lambda r: 2_400_000_000)
+    agente.pesar(cfg)
+    assert [(c["nombre"], c["gb"]) for c in agente.recursos()["disco"]["carpetas"]] == [("Modelos", 2.4), ("Mis cosas", 2.4)]
+    for malo in ("[carpetas]\nx = 3", "[carpetas]\nx = []", '[carpetas]\n"<b>" = "/tmp"', "adguard = 3"):
+        archivo.write_text(malo, "utf-8")
+        with pytest.raises(SystemExit):
+            agente.cargar(archivo)

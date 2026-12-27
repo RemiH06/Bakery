@@ -28,6 +28,7 @@ Configuración (TOML, fuera del repo: trae nombres del tailnet), en `~/.bakers/a
     panel = "https://<pixilate>.<tailnet>.ts.net:8093"  # con `pagina`: a quién pide cola, notas, Doll y Wicker
     tabularium = "http://<host>:<puerto>/mcp"  # solo en la máquina del panel: el MCP de donde lee el Archivo de Bakerland
     vigila = ["pixilate2"]            # nombres en el tailnet de otras máquinas: avisa si una se queda sin conexión
+    adguard = "/etc/bakery-agente.adguard"  # ADGUARD_URL (de loopback), ADGUARD_USUARIO y ADGUARD_CLAVE: cuántas consultas pasan
     [ordenes]
     despertar-pixilate = ["/usr/local/bin/wake-pixilate"]
     [proyecto]                        # patrones de fnmatch; lo que no casa con ninguno es de Bakery
@@ -43,8 +44,11 @@ Configuración (TOML, fuera del repo: trae nombres del tailnet), en `~/.bakers/a
     [puertos]                         # de quién es cada puerto local que publica `tailscale serve` o un túnel
     8007 = "ryoko"
     8091 = "bakery.open-webui"
+    [carpetas]                        # cuánto ocupa cada una (una ruta o varias); se pesan una vez al día
+    Modelos = ["C:/ruta/a/los/modelos"]
 """
 import argparse
+import base64
 import fnmatch
 import hashlib
 import json
@@ -115,6 +119,8 @@ class Config:
     pagina: Path | None = None  # la página del panel, si esta máquina también la sirve
     panel: str = ""  # de dónde salen cola, notas, Doll y Wicker para esa página
     tabularium: str = ""  # la dirección de su MCP, para el Archivo de Bakerland
+    adguard: Path | None = None
+    carpetas: tuple[tuple[str, tuple[Path, ...]], ...] = ()  # (nombre, rutas), en el orden del archivo
 
 
 def _comandos(datos: dict, seccion: str, ruta: Path) -> dict[str, tuple[str, ...]]:
@@ -181,11 +187,21 @@ def cargar(ruta: Path | None = None) -> Config:
         if not (p.isdigit() and isinstance(v, str) and NOMBRE.fullmatch(v)):
             raise SystemExit(f"[puertos] {p!r} en {ruta}: `8007 = \"proyecto\"` o `\"proyecto.servicio\"`")
         puertos[int(p)] = tuple(v.split(".", 1)) if "." in v else (v, "")
+    adguard = datos.get("adguard")
+    if adguard is not None and not isinstance(adguard, str):
+        raise SystemExit(f"`adguard` en {ruta}: la ruta del archivo con ADGUARD_URL, ADGUARD_USUARIO y ADGUARD_CLAVE")
+    carpetas = []
+    for k, v in datos.get("carpetas", {}).items():
+        v = [v] if isinstance(v, str) else v
+        if not re.fullmatch(r"[\w .-]{1,24}", k) or not isinstance(v, list) or not v or not all(isinstance(x, str) and x for x in v):
+            raise SystemExit(f"[carpetas] {k!r} en {ruta}: un nombre de hasta 24 letras y su ruta, o una lista de rutas")
+        carpetas.append((k, tuple(Path(x).expanduser() for x in v)))
     nombre = datos.get("nombre") or socket.gethostname().lower()
     return Config(nombre, lista("usuarios"), lista("origenes"), servicios, acciones, ordenes, agentes, tuple(proyectos),
                   Path(ntfy).expanduser() if ntfy else None, despliegues=_comandos(datos, "despliegues", ruta), usa=tuple(usa),
                   tuneles=tuneles, puertos=puertos, vigila=tuple(x.lower() for x in lista("vigila", NOMBRE)),
-                  pagina=Path(pagina) if pagina else None, panel=panel, tabularium=tabularium)
+                  pagina=Path(pagina) if pagina else None, panel=panel, tabularium=tabularium,
+                  adguard=Path(adguard).expanduser() if adguard else None, carpetas=tuple(carpetas))
 
 
 def _correr(argv: list[str], timeout: int = 30) -> str:
@@ -345,8 +361,47 @@ def recursos() -> dict:
     disco = shutil.disk_usage(raiz)
     return {"cpu": u["cpu"], "nucleos": os.cpu_count(), "ram_total_gb": round(u["ram_total"], 1),
             "ram_libre_gb": round(u["ram_libre"], 1),
-            "disco": {"montaje": raiz, "total_gb": round(disco.total / 1e9), "libre_gb": round(disco.free / 1e9)},
+            "disco": {"montaje": raiz, "total_gb": round(disco.total / 1e9), "libre_gb": round(disco.free / 1e9),
+                      **({"carpetas": list(_pesos.values())} if _pesos else {})},
             "gpu": u["tarjeta"], "temperatura": u["temp"], "encendida_desde": _encendida_desde()}
+
+
+CADA_PESADA = 24 * 3600  # s: recorrer millones de archivos tarda minutos y el resultado cambia poco
+_pesos: dict[str, dict] = {}  # nombre -> {nombre, gb, medido}
+
+
+def _pesa(ruta: Path) -> int:
+    """Bytes de un archivo o de todo lo que hay en una carpeta. No sigue enlaces ni uniones (se contaría doble o sin
+    fin) y lo que no se puede leer no cuenta."""
+    if ruta.is_file():
+        return ruta.stat().st_size
+    total, vistos, pila = 0, 0, [str(ruta)]
+    while pila:
+        try:
+            with os.scandir(pila.pop()) as entradas:
+                for x in entradas:
+                    vistos += 1
+                    if vistos % 2000 == 0:
+                        time.sleep(.01)  # el panel atiende en este mismo proceso
+                    try:
+                        if x.is_symlink() or x.is_junction():
+                            continue
+                        if x.is_dir(follow_symlinks=False):
+                            pila.append(x.path)
+                        else:
+                            total += x.stat(follow_symlinks=False).st_size
+                    except OSError:
+                        continue
+        except OSError:
+            continue
+    return total
+
+
+def pesar(cfg: Config) -> None:
+    """Una vuelta por las carpetas de la configuración, de una en una."""
+    for nombre, rutas in cfg.carpetas:
+        _pesos[nombre] = {"nombre": nombre, "gb": round(sum(_pesa(r) for r in rutas if r.exists()) / 1e9, 1),
+                          "medido": datetime.now().astimezone().isoformat(timespec="minutes")}
 
 
 # --- Servicios ------------------------------------------------------------------------------------------------
@@ -816,11 +871,65 @@ _sin_conexion: dict[str, float] = {}  # máquina -> desde cuándo se ve así
 
 
 def _en_linea() -> dict[str, bool] | None:
-    """Máquinas del tailnet y si están conectadas; None si la que no tiene conexión es esta."""
+    """Las otras máquinas del tailnet y si están conectadas; None si la que no tiene conexión es esta."""
+    yo, *otras = _tailnet()
+    return {m["nombre"]: m["en_linea"] for m in otras} if yo["en_linea"] else None
+
+
+def _tailnet() -> list[dict]:
+    """Esta máquina y luego las demás del tailnet: nombre, sistema y si están conectadas. Sin direcciones ni dueños."""
     d = json.loads(_correr(["tailscale", "status", "--json"], 15))
-    if not (d.get("Self") or {}).get("Online"):
+    lista = [d.get("Self") or {}, *sorted((p for p in (d.get("Peer") or {}).values() if p.get("DNSName")), key=lambda p: p["DNSName"].lower())]
+    return [{"nombre": p.get("DNSName", "").split(".", 1)[0].lower(), "sistema": p.get("OS") or "", "en_linea": bool(p.get("Online")),
+             "visto": None if p.get("Online") or str(p.get("LastSeen") or "0001").startswith("0001") else p["LastSeen"]} for p in lista]
+
+
+_rechazo: list[float] = []  # la fecha del archivo de acceso que AdGuard rechazó
+
+
+def _adguard(cfg: Config) -> dict | None:
+    """Cuántas consultas de DNS pasaron y cuántas se bloquearon, hoy y en lo que guarda AdGuard. Solo totales: ni qué
+    dominios ni quién los pidió salen de aquí."""
+    if not cfg.adguard:
         return None
-    return {p["DNSName"].split(".", 1)[0].lower(): bool(p.get("Online")) for p in (d.get("Peer") or {}).values() if p.get("DNSName")}
+    try:
+        fecha, texto = cfg.adguard.stat().st_mtime, cfg.adguard.read_text("utf-8")
+        env = {k.strip(): v.strip() for k, v in (x.split("=", 1) for x in texto.splitlines() if "=" in x)}
+        if not re.fullmatch(r"http://(127\.0\.0\.1|localhost):\d{1,5}", env["ADGUARD_URL"], re.ASCII):
+            raise AgenteError("ADGUARD_URL tiene que ser de loopback", 502)
+        # A los cinco intentos malos, AdGuard bloquea 15 min a quien entre desde esta máquina, con su página incluida
+        if fecha in _rechazo:
+            raise AgenteError("AdGuard rechazó el usuario o la clave; corrige el archivo para volver a intentarlo", 502)
+        llave = base64.b64encode(f"{env['ADGUARD_USUARIO']}:{env['ADGUARD_CLAVE']}".encode()).decode()
+        pedido = urllib.request.Request(f"{env['ADGUARD_URL']}/control/stats", headers={"Authorization": f"Basic {llave}"})
+        with urllib.request.build_opener(_NoSeguir).open(pedido, timeout=8) as r:
+            d = json.load(r)
+        todas = [int(x) for x in d["dns_queries"]]
+        malas = [sum(map(int, x)) for x in zip(d["blocked_filtering"], d["replaced_safebrowsing"], d["replaced_parental"])]
+    except urllib.error.HTTPError as e:
+        if e.code in (401, 403):
+            _rechazo[:] = [fecha]
+        raise AgenteError(f"AdGuard respondió {e.code}", 502) from None
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        raise AgenteError(f"sin datos de AdGuard: {type(e).__name__}: {e}", 502) from None
+    dias = d.get("time_units") == "days"  # con 24 h guardadas, la serie viene por hora
+    hoy = (todas[-1:], malas[-1:]) if dias else (todas, malas)
+    return {"consultas": sum(hoy[0]), "bloqueadas": sum(hoy[1]), "dias": len(todas) if dias else 1,
+            "consultas_todo": sum(todas), "bloqueadas_todo": sum(malas)}
+
+
+def red(cfg: Config) -> dict:
+    """Quién está en la red privada y qué hizo el DNS de esta máquina."""
+    errores = []
+
+    def intenta(f, *args):
+        try:
+            return f(*args)
+        except (AgenteError, ValueError) as e:
+            errores.append(str(e))
+            return None
+    return {"nombre": cfg.nombre, "maquinas": intenta(_tailnet) or [], "dns": intenta(_adguard, cfg), "errores": errores,
+            "hora": datetime.now().astimezone().isoformat(timespec="seconds")}
 
 
 def revisar_maquinas(cfg: Config, ahora: float | None = None) -> list[str]:
@@ -870,7 +979,17 @@ def vigilar(cfg: Config) -> None:
                 except Exception as e:  # una revisión rota no debe tumbar al agente: se reporta y se sigue
                     print(f"[aviso] revisión fallida: {type(e).__name__}: {e}", file=sys.stderr, flush=True)
             time.sleep(CADA_REVISION)
+
+    def pesada():
+        while True:
+            try:
+                pesar(cfg)
+            except Exception as e:  # noqa: BLE001 - sin tamaños, los Silos solo enseñan el total
+                print(f"[agente] no se pudieron pesar las carpetas: {type(e).__name__}: {e}", file=sys.stderr, flush=True)
+            time.sleep(CADA_PESADA)
     threading.Thread(target=vuelta, daemon=True, name="vigilar").start()
+    if cfg.carpetas:
+        threading.Thread(target=pesada, daemon=True, name="pesar").start()
 
 
 # --- Enlaces ---------------------------------------------------------------------------------------------------
@@ -962,6 +1081,8 @@ def atender(cfg: Config, metodo: str, ruta: str, consulta: dict, cuerpo: dict | 
             return 200, {"servicio": nombre, "renglones": log(cfg, nombre)}
         if metodo == "GET" and ruta == "/api/enlaces":
             return 200, enlaces(cfg)
+        if metodo == "GET" and ruta == "/api/red":
+            return 200, red(cfg)
         if metodo == "GET" and ruta == "/api/corridas":
             return 200, corridas(cfg, (consulta.get("servicio") or [""])[0])
         if metodo == "POST" and ruta == "/api/accion":
@@ -975,7 +1096,7 @@ def atender(cfg: Config, metodo: str, ruta: str, consulta: dict, cuerpo: dict | 
     return 404, {"error": "no existe"}
 
 
-RUTAS = ("/api/maquina", "/api/enlaces", "/api/log", "/api/corridas", "/api/accion", "/api/orden", "/api/despliegue")
+RUTAS = ("/api/maquina", "/api/enlaces", "/api/red", "/api/log", "/api/corridas", "/api/accion", "/api/orden", "/api/despliegue")
 
 
 # --- En vivo (Server-Sent Events) -----------------------------------------------------------------------------
