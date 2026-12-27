@@ -3,7 +3,7 @@
 // 3) Se promedia con los cuadros anteriores moviendo la imagen menos de un pixel: así la línea sale lisa sin dibujar al doble.
 import * as T from "../../vendor/three-r186/three.module.min.js";
 
-export const VISTA = 40;            // grados verticales: abierta, para que lo cercano y lo lejano se separen
+const VISTA = 40;                   // grados verticales: abierta, para que lo cercano y lo lejano se separen
 export const QUIETO = 28;           // cuadros para que el promedio quede liso cuando nada se mueve
 export const BICHOS = ["mariposa", "ave", "abeja", "pez", "hormiga"];
 const LADO_SOMBRA = 2560, GIRO_LUZ = .2;
@@ -214,7 +214,7 @@ export function crearCel(lienzo, modelo, lugar = LUGAR) {
   const ciudad = !!lugar.cielo, defines = ciudad ? { CIUDAD: 1 } : {}, { sombra } = lugar;
   const render = new T.WebGLRenderer({ canvas: lienzo, antialias: false, alpha: false, powerPreference: "high-performance" });
   render.autoClear = false; render.setClearColor(lugar.fondo);
-  const camara = new T.PerspectiveCamera(VISTA, 1, lugar.cerca, lugar.lejos); camara.up.set(0, 0, 1);  // z arriba, como en Blender
+  const camara = new T.PerspectiveCamera(lugar.vista ?? VISTA, 1, lugar.cerca, lugar.lejos); camara.up.set(0, 0, 1);  // z arriba, como en Blender
   const quietas = new T.Scene(), sueltas = new T.Scene(), siluetas = new T.Scene(), lampara = new T.Vector3(...modelo.sol).normalize(), sol = lampara.clone();
   const comunes = { uClases: { value: texturaClases(modelo) }, uSolar: { value: new T.Matrix4() }, uSol: { value: sol },
     uMira: { value: new T.Vector3() }, uMapa: { value: null }, uT: { value: 0 } };
@@ -235,7 +235,7 @@ export function crearCel(lienzo, modelo, lugar = LUGAR) {
     if (m.pose) malla.matrix.fromArray(m.pose);
     if (!suelta && !SIN_SOMBRA.has(m.k) && !lugar.sinSombra?.test(m.k)) {  // la sombra la da su silueta, en la versión ligera
       const silueta = new T.Mesh(m.geometrias[1], tapar), k = 1 / m.K;
-      silueta.matrixAutoUpdate = silueta.frustumCulled = false; silueta.matrix.copy(malla.matrix).scale(new T.Vector3(k, k, k)); siluetas.add(silueta);
+      silueta.matrixAutoUpdate = silueta.frustumCulled = false; silueta.matrix.copy(malla.matrix).scale(new T.Vector3(k, k, k)); siluetas.add(silueta); silueta.userData = m.geometrias[1].boundingSphere.center;
     }
     (suelta ? sueltas : quietas).add(malla);
     const bola = m.geometrias[0].boundingSphere;
@@ -259,6 +259,8 @@ export function crearCel(lienzo, modelo, lugar = LUGAR) {
     grados = az; ultima = n; sol.copy(lampara).applyAxisAngle(ARRIBA, az * Math.PI / 180);
     camaraSol.position.set(0, 0, sombra.centro).addScaledVector(sol, sombra.dista); camaraSol.lookAt(0, 0, sombra.centro); camaraSol.updateMatrixWorld();
     comunes.uSolar.value.multiplyMatrices(camaraSol.projectionMatrix, camaraSol.matrixWorldInverse);
+    // Desde adentro la luz viene de atrás de quien mira: lo que queda de ese lado de la pared la taparía toda
+    if (lugar.adentro) for (const s of siluetas.children) { const c = s.userData, r = Math.hypot(c.x, c.y); s.visible = r < lugar.adentro || c.x * camara.position.x + c.y * camara.position.y < .25 * r * Math.hypot(camara.position.x, camara.position.y); }
     // Solo se limpia la profundidad: limpiar también el color costaba más que dibujar la sombra
     render.setRenderTarget(mapa); render.clear(false, true, false); render.render(siluetas, camaraSol);
     comunes.uMapa.value = profundo;
@@ -298,7 +300,7 @@ export function crearCel(lienzo, modelo, lugar = LUGAR) {
     alumbrar(vista.az); entintar.uniforms.uBruma.value.w = vista.d - lugar.bruma.antes;
     comunes.uT.value = t; camara.updateMatrixWorld(); camara.getWorldDirection(comunes.uMira.value).negate();
     if (ciudad) {  // de la pantalla al rayo de cada pixel, para el cielo
-      const a = Math.tan(VISTA * Math.PI / 360), e = camara.matrixWorld.elements, P = camara.projectionMatrix.elements;
+      const a = Math.tan(camara.fov * Math.PI / 360), e = camara.matrixWorld.elements, P = camara.projectionMatrix.elements;
       entintar.uniforms.uRayo.value.set(e[0], e[4], -e[8], e[1], e[5], -e[9], e[2], e[6], -e[10]).multiply(desvio.set(a * camara.aspect, 0, P[8] / P[0], 0, a, P[9] / P[5], 0, 0, 1));
     }
     ahora.multiplyMatrices(camara.projectionMatrix, camara.matrixWorldInverse);
@@ -311,7 +313,7 @@ export function crearCel(lienzo, modelo, lugar = LUGAR) {
       if (x.pared) x.malla.visible = x.centro.x * camara.position.x + x.centro.y * camara.position.y > x.pared * Math.hypot(x.centro.x, x.centro.y) * Math.hypot(camara.position.x, camara.position.y);
       x.malla.geometry = x.geometrias[+(d > lugar.lejania)]; x.malla.renderOrder = x.fijo ?? d;
     }
-    entintar.uniforms.uPixel.value = 2 * Math.tan(VISTA * Math.PI / 360) / h;
+    entintar.uniforms.uPixel.value = 2 * Math.tan(camara.fov * Math.PI / 360) / h;
     render.setRenderTarget(g); render.clear(); render.render(quietas, camara); render.render(sueltas, camara);
     P.elements[8] = e8; P.elements[9] = e9;
     pasar(entintar, tinta);

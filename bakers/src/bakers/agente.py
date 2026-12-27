@@ -26,6 +26,7 @@ Configuración (TOML, fuera del repo: trae nombres del tailnet), en `~/.bakers/a
     ntfy = "/etc/bakery-agente.ntfy"  # opcional: NTFY_URL y NTFY_TOKEN del tema `bakery` (ntfy-setup.sh)
     pagina = "/opt/bakery-agente/web" # opcional: sirve también la página del panel (la copia agente-setup.sh)
     panel = "https://<pixilate>.<tailnet>.ts.net:8093"  # con `pagina`: a quién pide cola, notas, Doll y Wicker
+    tabularium = "http://<host>:<puerto>/mcp"  # solo en la máquina del panel: el MCP de donde lee el Archivo de Bakerland
     vigila = ["pixilate2"]            # nombres en el tailnet de otras máquinas: avisa si una se queda sin conexión
     [ordenes]
     despertar-pixilate = ["/usr/local/bin/wake-pixilate"]
@@ -113,6 +114,7 @@ class Config:
     vigila: tuple[str, ...] = ()  # otras máquinas del tailnet, por su nombre de MagicDNS
     pagina: Path | None = None  # la página del panel, si esta máquina también la sirve
     panel: str = ""  # de dónde salen cola, notas, Doll y Wicker para esa página
+    tabularium: str = ""  # la dirección de su MCP, para el Archivo de Bakerland
 
 
 def _comandos(datos: dict, seccion: str, ruta: Path) -> dict[str, tuple[str, ...]]:
@@ -163,6 +165,9 @@ def cargar(ruta: Path | None = None) -> Config:
         raise SystemExit(f"`pagina` en {ruta}: la carpeta de la página del panel (web/)")
     if not isinstance(panel, str) or (panel and not _URL.fullmatch(panel)) or bool(pagina) != bool(panel):
         raise SystemExit(f"`pagina` y `panel` en {ruta} van juntos; `panel = \"https://host:puerto\"`, sin ruta")
+    tabularium = datos.get("tabularium", "")
+    if not isinstance(tabularium, str) or (tabularium and not re.fullmatch(r"https?://[\w.-]+(:\d{1,5})?/mcp", tabularium, re.ASCII)):
+        raise SystemExit(f"`tabularium` en {ruta}: la dirección de su MCP, `http://host:puerto/mcp`")
     usa = []
     for patron, ids in datos.get("usa", {}).items():
         if not isinstance(ids, list) or len(ids) > MAX_USA or not all(isinstance(x, str) and ID.fullmatch(x) for x in ids):
@@ -180,7 +185,7 @@ def cargar(ruta: Path | None = None) -> Config:
     return Config(nombre, lista("usuarios"), lista("origenes"), servicios, acciones, ordenes, agentes, tuple(proyectos),
                   Path(ntfy).expanduser() if ntfy else None, despliegues=_comandos(datos, "despliegues", ruta), usa=tuple(usa),
                   tuneles=tuneles, puertos=puertos, vigila=tuple(x.lower() for x in lista("vigila", NOMBRE)),
-                  pagina=Path(pagina) if pagina else None, panel=panel)
+                  pagina=Path(pagina) if pagina else None, panel=panel, tabularium=tabularium)
 
 
 def _correr(argv: list[str], timeout: int = 30) -> str:

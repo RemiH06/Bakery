@@ -19,7 +19,7 @@ from importlib.resources import files
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from . import agente, clases, cola, core, linneo, notas, reel, wicker
+from . import agente, clases, cola, core, linneo, notas, reel, tabularium, wicker
 from .core import BakerError
 
 PUERTO = 8093  # registrado en 48.SkillShot/PORTS.md
@@ -217,6 +217,8 @@ class _Panel(agente.Base):
             codigo, cuerpo, tipo = linneo.atender(url.path.removeprefix("/api/linneo/"), uno)
             # Una foto de Commons no cambia: el navegador la guarda un mes
             self._responder(codigo, cuerpo, tipo, "private, max-age=2592000" if isinstance(cuerpo, bytes) else "no-store")
+        elif url.path.startswith("/api/tabularium/"):
+            self._responder(*tabularium.atender(url.path.removeprefix("/api/tabularium/"), uno, self.cfg.tabularium))
         elif url.path in ("/api/doll", "/api/doll/floppies"):
             if not self.doll:
                 return self._responder(404, {"error": "el panel arrancó sin Doll (`--doll`)"})

@@ -25,13 +25,13 @@ export const clave = (s) => `${s.proyecto}.${s.proceso || s.nombre}`;
 
 // El peñón es la Pi y la meseta es Pixilate: si una máquina calla, se apaga su mitad de la ciudad
 export const EDIFICIOS = {
-  archivo: { nombre: "Archivo", que: "Las leyes de Tabularium", lado: "penon" },
+  archivo: { nombre: "Archivo", que: "Las leyes de Tabularium", lado: "penon", entrar: "/web/archivo.html", al: "al Archivo" },
   correos: { nombre: "Correos", que: "Los avisos al teléfono", lado: "penon" },
   garita: { nombre: "Garita", que: "Quién entra y qué se bloquea en la red", lado: "penon" },
   reloj: { nombre: "Torre del reloj", que: "Todo lo que corre a sus horas", lado: "penon" },
   estacion: { nombre: "Estación", que: "Los despliegues y el panel", lado: "meseta" },
   bakers: { nombre: "Bakers", que: "Los modelos locales y su cola", lado: "meseta" },
-  linneo: { nombre: "LinNeo", que: "El zoológico de la vida", lado: "meseta", entrar: "/web/linneo.html" },
+  linneo: { nombre: "LinNeo", que: "El zoológico de la vida", lado: "meseta", entrar: "/web/linneo.html", al: "a LinNeo" },
   mapo: { nombre: "Mapo", que: "Los mapas de Guadalajara", lado: "meseta" },
   senku: { nombre: "Senku", que: "Preguntas y respuestas con los modelos de casa", lado: "meseta" },
   proun: { nombre: "Proun", que: "El sitio de Proun", lado: "meseta" },

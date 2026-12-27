@@ -88,7 +88,7 @@ function pintarCedula(foco) {
     filas.length > 0 && el("dl", { class: "datos medidas" }, filas),
     e.procesos.length ? el("ul", { class: "procesos" }, e.procesos.map(s => fila(s, e.id))) : !filas.length && el("p", {}, "Nada corriendo aquí por ahora."),
     el("div", { class: "pie" },
-      e.entrar && el("a", { class: "boton", "data-k": "entrar", href: e.entrar, onclick: entrar }, `Entrar a ${e.nombre}`),
+      e.entrar && el("a", { class: "boton", "data-k": "entrar", href: e.entrar, onclick: entrar }, `Entrar ${e.al}`),
       el("a", { class: "boton", "data-k": "maquinas", href: `${panel}/#maquinas` }, e.id === "estacion" ? "Dar visto bueno en el panel" : "Ver en el panel")));
   cedula.scrollTop = arriba;
   if (activo) cedula.querySelector(`[data-k="${activo}"]`)?.focus({ preventScroll: true });

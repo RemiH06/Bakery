@@ -1,0 +1,69 @@
+/* El Archivo por dentro: los mismos letreros de LinNeo (linneo.css), que también son los rótulos de las salas del modelo.
+   Aquí va solo lo que es suyo: la búsqueda, los resultados y el texto de la ley. */
+.archivo { --rojo: #A3201C; background: #2B1C1F; }
+.archivo .letrero { width: min(360px, calc(100vw - 2 * var(--hueco))); }
+.archivo::after { content: ""; position: fixed; inset: 0; background: var(--tinta); opacity: 0; pointer-events: none; z-index: 5; }
+.saliendo::after { opacity: 1; transition: opacity .38s ease-in .6s; }
+#diario:empty { display: none; }
+#diario { color: var(--cafe); }
+#diario[data-animo="fallo"], #diario[data-animo="atrasado"] { color: var(--rojo); font-weight: 700; }
+
+form { display: flex; gap: 8px; margin-top: 8px; }
+input { flex: 1; min-width: 0; font: 400 17px/1.2 "Alegreya", Georgia, serif; color: var(--tinta); background: var(--clara); border: 2px solid var(--tinta); border-radius: 2px; padding: 8px 10px; }
+input::placeholder { color: var(--cafe); opacity: 1; }
+#cedula form { margin: 0; }
+#cuando { margin-top: 8px; padding: 6px 10px; background: var(--vela); border: 2px solid var(--tinta); border-radius: 2px; }
+button.liga { font: inherit; background: none; border: 0; padding: 2px 0; min-height: 24px; text-align: left; text-decoration: underline; text-underline-offset: 3px; }
+button.liga:hover { background: var(--vela); }
+
+#secciones h2 { font: 700 16px/1.2 "Alegreya", Georgia, serif; color: var(--cafe); padding: 8px 8px 2px; }
+#secciones .luz { color: var(--vino); }
+
+/* Con una cédula abierta el letrero se encoge: el de la sala queda a la vista y la búsqueda está en la cédula */
+.con-cedula .letrero { width: auto; padding: 8px 10px; }
+.con-cedula .letrero :is(h1, #diario, #busca) { display: none; }
+.con-cedula .botones, .con-cedula #cuando { margin: 0; }
+.con-cedula #cuando { padding-block: 2px; margin-bottom: 8px; }
+
+/* La cédula: aquí se lee, así que va más ancha que la de LinNeo */
+.archivo #cedula { width: min(460px, 44vw); }
+#cedula h3 { font-size: 19px; margin-bottom: 6px; }
+.preguntas { display: flex; flex-wrap: wrap; gap: 8px; }
+.preguntas button { font-weight: 400; padding: 7px 11px; }
+.leyes { list-style: none; margin: 0; padding: 0; }
+.leyes li { padding: 1px 0; }
+.leyes button { overflow-wrap: anywhere; }
+details { border-top: 2px solid var(--tinta); padding: 8px 0 2px; }
+summary { cursor: pointer; font-weight: 700; padding: 2px 0; min-height: 28px; }
+summary:hover { background: var(--vela); }
+details[open] > summary { margin-bottom: 4px; }
+.pub summary { font-weight: 400; }
+.pub time { font-weight: 700; display: block; }
+.pub summary { display: grid; }
+.pub:not([open]) summary span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.unidades { display: flex; flex-wrap: wrap; gap: 4px 6px; margin: 4px 0 8px; }
+.unidades button { font-weight: 400; font-size: 15px; padding: 4px 8px; min-height: 28px; }
+.pendiente { color: var(--rojo); }
+
+.hallados { list-style: none; margin: 0; padding: 0; display: grid; }
+.hallados button { display: block; width: 100%; border: 0; border-top: 2px solid var(--tinta); border-radius: 0; background: none; font-weight: 400; text-align: left; padding: 9px 0 10px; }
+.hallados button:hover { background: var(--vela); }
+.hallados strong { font: 400 20px/1.15 "Abril Fatface", Georgia, serif; color: var(--vino); }
+.hallados span { display: block; }
+.hallados .de { color: var(--cafe); font-size: 15px; }
+mark { background: #FFE59A; color: inherit; padding: 0 1px; }
+
+.ley { font-size: 18px; line-height: 1.5; overflow-wrap: anywhere; }
+.ley p + p { margin-top: .55em; }
+.vigencia { border-block: 2px solid var(--tinta); padding: 8px 0; }
+.hueco { border: 2px solid var(--rojo); padding: 10px 12px; border-radius: 2px; }
+.notas { font-size: 15px; color: var(--cafe); }
+
+@media (orientation: portrait) {
+  .archivo #cedula { width: auto; max-height: 58dvh; }
+}
+@media (orientation: landscape) and (max-height: 500px) {
+  .archivo #cedula { width: 50vw; }
+  .archivo .letrero { width: min(340px, 46vw); }
+  .con-cedula .letrero { width: auto; }
+}
