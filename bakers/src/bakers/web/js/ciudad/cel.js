@@ -61,7 +61,7 @@ void main() {
   vN = mat3(modelMatrix) * n;
   vQue = ivec2(pieza & 4095, clase);
 #ifdef CIUDAD
-  if (uPieza > 0) vQue.x = uPieza;
+  if (uPieza > 0) vQue.x = uPieza; else vQue.x -= uPieza;  // una copia es una pieza sola, o conserva las suyas en otro tramo de números
 #endif
   vS = (uSolar * w).xyz * .5 + .5;
 #ifdef CAMPANA
@@ -224,25 +224,35 @@ export function crearCel(lienzo, modelo, lugar = LUGAR) {
   const colorear = COLOR(110 / sombra.hasta);
 
   // `clave` distinta de la de la malla: otra copia de lo mismo (los vagones, el humo). Si trae `sec`, cada copia es una pieza
-  // aparte: lleva su línea y al tocarla se abre lo que diga su `sec` en ese momento
-  const copias = new Map();
-  function agregar(m, clave = m.k, sec) {
+  // aparte: lleva su línea y al tocarla se abre lo que diga su `sec` en ese momento. Con `partes` conserva además las líneas de adentro
+  const copias = new Map(), usadas = modelo.piezas?.length ?? 0; let libre = 4095;
+  function numerar(pieza, m, partes) {
+    if (!partes) { copias.set(libre, pieza); return libre--; }
+    const a = m.geometrias[0].attributes.position.array; let lo = 4095, hi = 0;
+    for (let i = 3; i < a.length; i += 4) { const p = a[i] & 4095; lo = Math.min(lo, p); hi = Math.max(hi, p); }
+    if (libre - (hi - lo) <= usadas) return numerar(pieza, m, false);  // ya no caben más números: queda como una sola pieza
+    libre -= hi - lo + 1; for (let p = lo; p <= hi; p++) copias.set(libre + 1 + p - lo, pieza);
+    return lo - libre - 1;
+  }
+  const chica = (pieza) => { const k = 1 / pieza.K; pieza.silueta.matrix.copy(pieza.malla.matrix).scale(new T.Vector3(k, k, k)); pieza.silueta.matrixWorldNeedsUpdate = true; };
+  function darSombra(pieza) {  // la sombra la da su silueta, en la versión ligera
+    const s = pieza.silueta = new T.Mesh(pieza.geometrias[1], tapar);
+    s.matrixAutoUpdate = s.frustumCulled = false; s.userData = pieza; chica(pieza); siluetas.add(s);
+  }
+  function agregar(m, clave = m.k, sec, partes = false) {
     const suelta = m.k.startsWith("bicho "), bicho = suelta ? BICHOS.indexOf(m.k.split(" ")[1]) + 1 || BICHOS.length : 0;
     const uniforms = { ...comunes, uK: { value: 1 / m.K }, uToca: { value: 0 }, uAleteo: { value: bicho === 1 ? .7 : 0 }, uBicho: { value: bicho } };
     if (ciudad) Object.assign(uniforms, { uVentana: { value: new T.Vector4() }, uApaga: { value: 0 }, uPieza: { value: 0 } });
     const malla = new T.Mesh(m.geometrias[0], new T.RawShaderMaterial({ glslVersion: T.GLSL3, vertexShader: VERTICE, fragmentShader: colorear, uniforms, side: T.DoubleSide, defines: { ...defines, ...(m.k === "campana" && { CAMPANA: 1 }), ...(m.k === lugar.vidrio && { VIDRIO: 1 }) } }));
     malla.matrixAutoUpdate = false;
     if (m.pose) malla.matrix.fromArray(m.pose);
-    if (!suelta && !SIN_SOMBRA.has(m.k) && !lugar.sinSombra?.test(m.k)) {  // la sombra la da su silueta, en la versión ligera
-      const silueta = new T.Mesh(m.geometrias[1], tapar), k = 1 / m.K;
-      silueta.matrixAutoUpdate = silueta.frustumCulled = false; silueta.matrix.copy(malla.matrix).scale(new T.Vector3(k, k, k)); siluetas.add(silueta); silueta.userData = m.geometrias[1].boundingSphere.center;
-    }
     (suelta ? sueltas : quietas).add(malla);
     const bola = m.geometrias[0].boundingSphere;
-    const pieza = { malla, pared: ciudad ? 0 : m.k.startsWith("tierra ") ? -.45 : m.lo[2] < -4 && m.sec ? -.1 : 0, fijo: AL_FINAL[m.k], geometrias: m.geometrias, sec: m.sec, pose: m.pose,
+    const pieza = { malla, K: m.K, suelta, pared: ciudad ? 0 : m.k.startsWith("tierra ") ? -.45 : m.lo[2] < -4 && m.sec ? -.1 : 0, fijo: AL_FINAL[m.k], geometrias: m.geometrias, sec: m.sec, pose: m.pose,
       centro: m.pose ? new T.Vector3(...m.pose.slice(12, 15)) : bola.center.clone(), radio: ciudad && !suelta ? bola.radius : 0,
-      uToca: uniforms.uToca, uAleteo: uniforms.uAleteo, uVentana: uniforms.uVentana, uApaga: uniforms.uApaga };
-    if (sec !== undefined) { pieza.sec = sec; uniforms.uPieza.value = 4095 - copias.size; copias.set(uniforms.uPieza.value, pieza); }
+      uToca: uniforms.uToca, uAleteo: uniforms.uAleteo, uVentana: uniforms.uVentana, uApaga: uniforms.uApaga, uBicho: uniforms.uBicho };
+    if (!suelta && !SIN_SOMBRA.has(m.k) && !lugar.sinSombra?.test(m.k)) darSombra(pieza);
+    if (sec !== undefined) { pieza.sec = sec; uniforms.uPieza.value = numerar(pieza, m, partes); }
     piezas.set(clave, pieza);
     return pieza;
   }
@@ -253,14 +263,15 @@ export function crearCel(lienzo, modelo, lugar = LUGAR) {
   const camaraSol = new T.OrthographicCamera(-sombra.ancho, sombra.ancho, sombra.alto, -sombra.alto, 1, sombra.hasta), ARRIBA = new T.Vector3(0, 0, 1); camaraSol.up.copy(ARRIBA);
   const profundo = new T.DepthTexture(LADO_SOMBRA, LADO_SOMBRA, T.UnsignedIntType); profundo.compareFunction = T.LessEqualCompare; profundo.magFilter = profundo.minFilter = T.LinearFilter;
   const mapa = new T.WebGLRenderTarget(LADO_SOMBRA, LADO_SOMBRA, { depthTexture: profundo });
-  let grados = NaN, ultima = -9;
+  let grados = NaN, ultima = -9, movida = false;
   function alumbrar(az) {
-    if (Math.abs(az - grados) < GIRO_LUZ || n - ultima < 3) return;  // en un vuelo, una de cada tres: nadie lo nota y cuesta la mitad
-    grados = az; ultima = n; sol.copy(lampara).applyAxisAngle(ARRIBA, az * Math.PI / 180);
+    const espera = !(Math.abs(az - grados) < GIRO_LUZ) ? 3 : movida ? 10 : Infinity;  // en un vuelo, uno de cada tres cuadros: nadie lo nota y cuesta la mitad
+    if (n - ultima < espera) return;
+    grados = az; ultima = n; movida = false; sol.copy(lampara).applyAxisAngle(ARRIBA, az * Math.PI / 180);
     camaraSol.position.set(0, 0, sombra.centro).addScaledVector(sol, sombra.dista); camaraSol.lookAt(0, 0, sombra.centro); camaraSol.updateMatrixWorld();
     comunes.uSolar.value.multiplyMatrices(camaraSol.projectionMatrix, camaraSol.matrixWorldInverse);
     // Desde adentro la luz viene de atrás de quien mira: lo que queda de ese lado de la pared la taparía toda
-    if (lugar.adentro) for (const s of siluetas.children) { const c = s.userData, r = Math.hypot(c.x, c.y); s.visible = r < lugar.adentro || c.x * camara.position.x + c.y * camara.position.y < .25 * r * Math.hypot(camara.position.x, camara.position.y); }
+    if (lugar.adentro) for (const s of siluetas.children) { const { centro: c, suelta, malla } = s.userData, r = Math.hypot(c.x, c.y); s.visible = (!suelta || malla.visible) && (r < lugar.adentro || c.x * camara.position.x + c.y * camara.position.y < .25 * r * Math.hypot(camara.position.x, camara.position.y)); }
     // Solo se limpia la profundidad: limpiar también el color costaba más que dibujar la sombra
     render.setRenderTarget(mapa); render.clear(false, true, false); render.render(siluetas, camaraSol);
     comunes.uMapa.value = profundo;
@@ -333,5 +344,11 @@ export function crearCel(lienzo, modelo, lugar = LUGAR) {
     return copias.get(id)?.sec || secDe[id] || "";
   }
 
-  return { render, camara, piezas, copiar: (k, clave, sec) => agregar(modelo.mallas.find(m => m.k === k), clave, sec), medir, cuadro, tocar, tam: tam.value };
+  // Cambia de lugar una pieza suelta. Si `anda`, no se promedia con sus cuadros anteriores; quieta sí, y queda igual de lisa que lo demás
+  function mover(pieza, matriz, anda) {
+    pieza.malla.matrix.copy(matriz); pieza.malla.matrixWorldNeedsUpdate = true; pieza.centro.setFromMatrixPosition(matriz); pieza.uBicho.value = anda ? BICHOS.length : 0;
+    if (pieza.silueta) { chica(pieza); movida = true; }
+  }
+
+  return { render, camara, piezas, agregar, copiar: (k, clave, sec, partes) => agregar(modelo.mallas.find(m => m.k === k), clave, sec, partes), mover, darSombra, medir, cuadro, tocar, tam: tam.value };
 }
