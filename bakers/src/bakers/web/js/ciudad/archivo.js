@@ -62,7 +62,7 @@ function verSala(s) {
   poner(cedula, volver("Volver al pozo", { f: ve.f }), el("div", {}, h2(s.nombre), el("p", { class: "que" }, s.que)),
     buscador("", `Buscar en ${s.nombre.toLowerCase()}`, q => ir({ s: s.id, q, f: ve.f })),
     el("div", { class: "preguntas" }, s.preguntas.map(q => el("button", { type: "button", onclick: () => ir({ s: s.id, q, f: ve.f }) }, q))),
-    el("div", {}, el("h3", {}, "Lo último que cambió"), s.ultimos.length ? s.ultimos.map(publicacion) : el("p", {}, listo ? "Nada en este trimestre ni en el anterior." : "Revisando las publicaciones…")),
+    el("div", {}, el("h3", {}, "Lo último que cambió"), s.ultimos.length ? s.ultimos.map(publicacion) : el("p", {}, listo ? "Nada en este trimestre ni en el anterior." : listo === null ? "No se pudo revisar: Tabularium no contesta." : "Revisando las publicaciones…")),
     el("div", {}, el("h3", {}, "Leyes de esta sala"), [...grupos].map(([g, ds]) => el("details", { open: g === LUGARES.MX || grupos.size === 1 }, el("summary", {}, `${g} (${ds.length})`),
       el("ul", { class: "leyes" }, ds.map(d => el("li", {}, liga(`${d.nombre} (${d.id})`, { s: s.id, d: d.id, f: ve.f }))))))));
 }
@@ -209,8 +209,8 @@ async function traerSalas(intento = 0) {
     ({ salas, anios, listo } = d);
     escena?.vida.areas(salas.filter(s => s.reciente).map(s => s.id));
     if (primera) mostrar({ instante: true });
-    else if (cambia) { pintarNav(); if (sala(ve.s) && !ve.q && !ve.d && !cedula.contains(document.activeElement)) mostrar(); }
-    if (!listo && intento < 20) setTimeout(traerSalas, 1500, intento + 1);
+    if (!listo && intento < 20) setTimeout(traerSalas, 1500, intento + 1); else if (!listo) listo = null;
+    if (!primera && (cambia || listo === null)) { pintarNav(); if (sala(ve.s) && !ve.q && !ve.d && !cedula.contains(document.activeElement)) mostrar(); }
   } catch (e) { aviso.dataset.falla = "1"; aviso.textContent = `Sin datos del Archivo: ${e.message}`; }
 }
 

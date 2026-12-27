@@ -4,6 +4,8 @@ import gzip
 import json
 import re
 import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from http.server import BaseHTTPRequestHandler
 
@@ -175,6 +177,24 @@ def test_por_el_panel_y_su_configuracion(url, monkeypatch, tmp_path):
     ruta.write_text('tabularium = "file:///etc/passwd"\n', "utf-8")
     with pytest.raises(SystemExit):
         agente.cargar(ruta)
+
+
+def test_sin_conexion_no_se_forman(monkeypatch):
+    """La página pide varias cosas a la vez: si no hay conexión, una sola espera el tiempo límite y las demás contestan enseguida."""
+    intentos = []
+
+    def nadie(pedido):
+        intentos.append(1)
+        time.sleep(.2)
+        raise httpx.ConnectTimeout("", request=pedido)
+    mcp = tabularium._Mcp("http://tabularium.invalid/mcp")
+    mcp.http = httpx.Client(transport=httpx.MockTransport(nadie))
+    monkeypatch.setattr(tabularium, "_mcp", mcp)
+    with ThreadPoolExecutor(5) as hilos:
+        codigos = list(hilos.map(lambda n: _pedir(mcp.url, "articulo", doc="LFT", unidad=str(n))[0], range(5)))
+    assert codigos == [502] * 5 and len(intentos) == 1
+    mcp.caida = 0  # pasado el rato, se vuelve a intentar
+    assert _pedir(mcp.url, "articulo", doc="LFT", unidad="50")[0] == 502 and len(intentos) == 2
 
 
 def test_el_modelo_y_las_areas_dicen_lo_mismo():

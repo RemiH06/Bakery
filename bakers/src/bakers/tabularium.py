@@ -18,6 +18,8 @@ from .core import BakerError
 VERSION = "2025-06-18"  # del protocolo MCP
 INICIO = 2021           # el corpus empieza el 2021-01-01
 RESULTADOS = 8
+CAIDA = 8               # segundos sin volver a intentar tras quedarse sin conexión
+SIN_CONEXION = "El panel no alcanza a Tabularium."
 RECIENTE = 90           # días: un área con cambios más nuevos que esto tiene la luz prendida
 MAX_UNIDADES = 40       # por documento y publicación: hay reglamentos nuevos con cientos
 VIGENCIA = 3600         # s para el trimestre en curso; los que ya cerraron casi no cambian
@@ -68,17 +70,22 @@ class _Mcp:
     """Cliente mínimo de MCP por HTTP: una sesión que se comparte y se vuelve a abrir si el servidor se reinició."""
 
     def __init__(self, url: str):
-        self.url, self.http = url, httpx.Client(timeout=httpx.Timeout(45, connect=6), headers={
+        self.url, self.http = url, httpx.Client(timeout=httpx.Timeout(45, connect=4), headers={
             "Accept": "application/json, text/event-stream", "MCP-Protocol-Version": VERSION})
-        self.sesion, self.num, self.candado = None, 0, threading.Lock()
+        self.sesion, self.num, self.caida, self.candado = None, 0, 0.0, threading.Lock()
 
     def _mandar(self, metodo: str, params: dict, sesion: str | None, aviso: bool = False) -> httpx.Response:
         with self.candado:
             self.num += 1
             num = self.num
+        if time.time() - self.caida < CAIDA:  # las que esperaban turno no agotan cada una su tiempo
+            raise BakerError(SIN_CONEXION)
         cuerpo = {"jsonrpc": "2.0", "method": metodo, "params": params, **({} if aviso else {"id": num})}
         try:
             return self.http.post(self.url, json=cuerpo, headers={"Mcp-Session-Id": sesion} if sesion else {})
+        except (httpx.ConnectError, httpx.ConnectTimeout):
+            self.caida = time.time()
+            raise BakerError(SIN_CONEXION) from None
         except httpx.HTTPError as err:
             raise BakerError(f"Tabularium no responde: {type(err).__name__}") from None
 
