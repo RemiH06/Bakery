@@ -147,9 +147,11 @@ def _llamar(url: str, herramienta: str, **args):
     global _mcp
     if not url:
         raise BakerError("falta `tabularium` en agente.toml")
-    if _mcp is None or _mcp.url != url:
-        _mcp = _Mcp(url)
-    return _mcp.llamar(herramienta, **args)
+    with _ABRIENDO:  # uno para todos: si cada petición crea el suyo, ninguna sabe que las otras no pudieron conectarse
+        if _mcp is None or _mcp.url != url:
+            _mcp = _Mcp(url)
+        mcp = _mcp
+    return mcp.llamar(herramienta, **args)
 
 
 # --- Lo que cambió ----------------------------------------------------------------------------------------------

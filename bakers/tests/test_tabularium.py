@@ -187,14 +187,17 @@ def test_sin_conexion_no_se_forman(monkeypatch):
         intentos.append(1)
         time.sleep(.2)
         raise httpx.ConnectTimeout("", request=pedido)
-    mcp = tabularium._Mcp("http://tabularium.invalid/mcp")
-    mcp.http = httpx.Client(transport=httpx.MockTransport(nadie))
-    monkeypatch.setattr(tabularium, "_mcp", mcp)
+    def cliente(**_):  # tarda, como el de verdad: con el panel recién arrancado llegan todas antes de que haya uno
+        time.sleep(.1)
+        return de_verdad(transport=httpx.MockTransport(nadie))
+    url, de_verdad = "http://tabularium.invalid/mcp", httpx.Client
+    monkeypatch.setattr(tabularium.httpx, "Client", cliente)
+    monkeypatch.setattr(tabularium, "_mcp", None)
     with ThreadPoolExecutor(5) as hilos:
-        codigos = list(hilos.map(lambda n: _pedir(mcp.url, "articulo", doc="LFT", unidad=str(n))[0], range(5)))
+        codigos = list(hilos.map(lambda n: _pedir(url, "articulo", doc="LFT", unidad=str(n))[0], range(5)))
     assert codigos == [502] * 5 and len(intentos) == 1
-    mcp.caida = 0  # pasado el rato, se vuelve a intentar
-    assert _pedir(mcp.url, "articulo", doc="LFT", unidad="50")[0] == 502 and len(intentos) == 2
+    tabularium._mcp.caida = 0  # pasado el rato, se vuelve a intentar
+    assert _pedir(url, "articulo", doc="LFT", unidad="50")[0] == 502 and len(intentos) == 2
 
 
 def test_el_modelo_y_las_areas_dicen_lo_mismo():
