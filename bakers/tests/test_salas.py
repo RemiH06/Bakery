@@ -1,0 +1,167 @@
+"""Lo que dice cada sala de Bakerland por dentro (web/js/ciudad/salas/*.js) con máquinas inventadas, y su modelo contra lo que mueve."""
+import gzip
+import json
+import re
+import shutil
+import subprocess
+from datetime import datetime, timedelta
+from pathlib import Path
+
+import pytest
+
+from bakers import agente
+
+WEB = Path(agente.__file__).with_name("web")
+CIUDAD = WEB / "js" / "ciudad"
+SALAS = ["bakers", "estacion", "torre", "caldera", "silos", "garita"]
+AHORA = datetime(2026, 12, 26, 12, 0)
+
+
+def _s(proyecto, proceso, estado, detalle="", **mas):
+    return {"nombre": f"{proyecto}-{proceso}", "proyecto": proyecto, "proceso": proceso, "estado": estado, "detalle": detalle, "suelto": False, **mas}
+
+
+def _hace(**que):
+    return (AHORA - timedelta(**que)).isoformat()
+
+
+def _liga(proyecto, alcance, puerto, estado="responde", servicio=""):
+    return {"url": f"https://una-maquina.example:{puerto}", "proyecto": proyecto, "alcance": alcance, "servicio": servicio, "puerto": puerto, "estado": estado}
+
+
+PIX = {"nombre": "pixilate", "lado": "meseta", "muda": False,
+       "recursos": {"cpu": 25, "nucleos": 16, "ram_total_gb": 48, "ram_libre_gb": 12,
+                    "gpu": {"nombre": "Una tarjeta", "uso": 80, "temperatura": 61, "vram_usada_gb": 9, "vram_total_gb": 12},
+                    "disco": {"total_gb": 1000, "libre_gb": 100, "carpetas": [{"nombre": n, "gb": gb, "medido": _hace(hours=3)} for n, gb in (("Modelos", 100), ("Juegos", 300))]}},
+       "servicios": [
+           _s("linneo", "despliegue", "esperando", despliegue={"desplegado": "aaaaaaaaaa", "pendiente": "bbbbbbbbbb", "modo": "manual"}),
+           _s("mapo", "despliegue", "bien", despliegue={"desplegado": "cccccccccc", "modo": "auto"}), _s("recien-llegado", "despliegue", "bien"),
+           _s("bakery", "analizar", "bien", "cada 10 min · terminó bien", desde=_hace(minutes=5)), _s("ryoko", "salud", "bien", "cada 1 h · terminó bien", desde=_hace(minutes=30)),
+           _s("mapo", "respaldo", "falló", "cada 1 d · terminó con código 1", desde=_hace(hours=2)), _s("ryoko", "respaldo", "bien", "cada 1 d · terminó bien", desde=_hace(days=1)),
+           _s("bakery", "bakers", "activo")],
+       "enlaces": {"enlaces": [_liga("mapo", "tailnet", 1), _liga("mapo", "público", 2), _liga("proun", "público", 3, "no responde"), _liga(None, "tailnet", 4), _liga("bakery", "tailnet", 5, servicio="panel")]},
+       "red": {"dns": None, "maquinas": []}}
+PI = {"nombre": "frambuesa-yi", "lado": "penon", "muda": False,
+      "recursos": {"cpu": 5, "nucleos": 4, "temperatura": 50, "ram_total_gb": 8, "ram_libre_gb": 6, "disco": {"total_gb": 120, "libre_gb": 3}},
+      "servicios": [_s("linneo", "respaldo", "atrasado", "cada 7 d · hace 9 d", desde=_hace(days=9)), _s("spidernet", "adguardhome", "activo"), _s("bakery", "ssh", "activo")],
+      "enlaces": {"enlaces": []},
+      "red": {"dns": {"consultas": 1000, "bloqueadas": 250, "dias": 1}, "maquinas": [{"nombre": "pixilate", "en_linea": True}, {"nombre": "telefono", "en_linea": False}]}}
+ESTADO = {"marcha": "alta", "cargados": ["bonsai", "uno-nuevo"], "resumen": {"conteo": {"pendiente": 3, "bajado": 2, "analizado": 40}}}
+
+
+def _sin(maquina, *que):
+    return {k: v for k, v in maquina.items() if k not in que}
+
+
+@pytest.fixture(scope="module")
+def dicho():
+    """Las seis salas en cada caso, en un solo arranque de node: en Aerilate cada uno tarda unos 5 s."""
+    if not shutil.which("node"):
+        pytest.skip("sin node")
+    casos = {"todo": {"maquinas": [PIX, PI], "estado": ESTADO}, "sin pi": {"maquinas": [PIX, {**PI, "muda": True}], "estado": ESTADO},
+             "sin pixilate": {"maquinas": [{**PIX, "muda": True}, PI], "estado": None}, "nada": {"maquinas": []},
+             "sin medir": {"maquinas": [_sin(PIX, "enlaces", "red") | {"recursos": _sin(PIX["recursos"], "gpu") | {"disco": _sin(PIX["recursos"]["disco"], "carpetas")}}, _sin(PI, "enlaces", "red")], "estado": ESTADO},
+             "saliendo": {"maquinas": [{**PIX, "servicios": [_s("mapo", "despliegue", "desplegando"), *PIX["servicios"][:1]]}, PI], "estado": ESTADO}}
+    codigo = f"""const casos = {json.dumps(casos)}, sale = {{}}, ahora = {int(AHORA.timestamp() * 1000)};
+        for (const s of {json.dumps(SALAS)}) {{ const m = await import({json.dumps((CIUDAD / "salas").as_uri())} + "/" + s + ".js"); sale[s] = {{ alias: m.ALIAS ?? {{}} }};
+          for (const [k, c] of Object.entries(casos)) sale[s][k] = m.leer(c, ahora); }}
+        console.log(JSON.stringify(sale))"""
+    r = subprocess.run(["node", "--input-type=module", "-"], input=codigo, capture_output=True, text=True, encoding="utf-8", timeout=60)
+    assert r.returncode == 0, r.stderr
+    return json.loads(r.stdout)
+
+
+def _de(sala, id_):
+    return next(s for s in sala["secciones"] if s["id"] == id_)
+
+
+@pytest.mark.parametrize("sala", SALAS)
+def test_siempre_hay_algo_que_decir(dicho, sala):
+    """Con todo, con una máquina callada o sin nada, cada sala tiene su frase y ninguna sección sale a medias."""
+    for caso, d in dicho[sala].items():
+        if caso == "alias":
+            continue
+        assert d["frase"], caso
+        ids = [s["id"] for s in d["secciones"]]
+        assert ids and len(ids) == len(set(ids)), caso
+        for s in d["secciones"]:
+            assert s["nombre"] and s["dice"] and s["animo"], (caso, s)
+            assert "undefined" not in json.dumps(s) and "NaN" not in json.dumps(s), (caso, s)
+
+
+def test_bakers_los_modelos_y_la_fila(dicho):
+    b = dicho["bakers"]["todo"]
+    assert _de(b, "bonsai")["dice"] == "Cargado" and _de(b, "qwen")["dice"] != "Cargado"
+    assert _de(b, "cola")["dice"] == "5 en la fila"
+    assert "uno-nuevo" in " ".join(_de(b, "marcha")["texto"])  # un modelo que la sala no conoce también se dice
+    assert _de(dicho["bakers"]["sin pixilate"], "marcha")["dice"] == "Sin respuesta"
+
+
+def test_estacion_quien_esta_en_la_tornamesa(dicho):
+    e = dicho["estacion"]
+    assert (e["todo"]["mesa"], e["todo"]["saliendo"]) == ("linneo", False)
+    assert (e["saliendo"]["mesa"], e["saliendo"]["saliendo"]) == ("mapo", True)  # el que sale le gana al que espera
+    linneo = next(r for r in e["todo"]["renglones"] if r["id"] == "linneo")
+    assert (linneo["version"], linneo["animo"]) == ("aaaaaaa", "espera")
+    assert "recien-llegado" in " ".join(_de(e["todo"], "tablero")["texto"])  # sin cochera, pero no se calla
+    assert e["nada"]["mesa"] == ""
+
+
+def test_torre_cada_proceso_en_su_piso(dicho):
+    pisos = {k: [f"{s['proyecto']}.{s['proceso']}" for s in v] for k, v in dicho["torre"]["todo"]["pisos"].items()}
+    assert pisos == {"minuto": ["bakery.analizar"], "hora": ["ryoko.salud"], "dia": ["mapo.respaldo", "ryoko.respaldo"], "semana": ["linneo.respaldo"]}  # el que falló va primero
+    assert _de(dicho["torre"]["todo"], "reloj")["medidas"][0][0] == "analizar"  # lo que sigue
+
+
+def test_caldera_solo_lo_que_se_midio(dicho):
+    c = dicho["caldera"]
+    assert c["todo"]["pix"] == {"cpu": .25, "uso": .8, "grados": .61, "video": .75, "ram": .75, "total": 48}
+    assert c["todo"]["pi"] == {"cpu": .05, "grados": .5, "ram": .25, "total": 8}
+    assert c["sin pi"]["pi"] is None and c["sin pixilate"]["pix"] is None and c["sin pixilate"]["pi"]
+    assert _de(c["sin medir"], "gpu")["animo"] == "nadie"
+
+
+def test_silos_las_capas_suman_lo_ocupado(dicho):
+    s = dicho["silos"]
+    assert [(c["nombre"], c["gb"]) for c in s["todo"]["capas"]] == [("Juegos", 300), ("Modelos", 100), ("Lo demás", 500)]
+    assert sum(c["gb"] for c in s["sin medir"]["capas"]) == s["sin medir"]["medidas"]["disco"]["usado"] == 900  # sin carpetas medidas, una sola capa
+    assert {c["nombre"]: c["dia"] for c in s["todo"]["carretas"]} == {"linneo": "9 D", "mapo": "FALLÓ", "ryoko": "AYER"}  # el que falló no dice «hoy»
+    assert (_de(s["todo"], "discopi")["animo"], _de(s["todo"], "discopi")["aviso"]) == ("atrasado", "Casi lleno")
+
+
+def test_garita_cartas_y_ruleta(dicho):
+    g = dicho["garita"]
+    assert [c["nombre"] for c in g["todo"]["negras"]] == ["bakery", "mapo", "otros"]  # lo que no tiene proyecto va al final
+    assert {c["nombre"]: c["bien"] for c in g["todo"]["rojas"]} == {"mapo": True, "proun": False}
+    assert g["todo"]["dns"] == {"pasan": 750, "bloqueadas": 250, "tapa": .25}
+    assert [m["en_linea"] for m in g["todo"]["maquinas"]] == [True, False]
+    assert g["sin medir"]["dns"] is None and g["sin medir"]["maquinas"] == []  # un agente viejo todavía no lo mide
+
+
+@pytest.mark.parametrize("sala", SALAS)
+def test_el_modelo_trae_lo_que_la_sala_mueve(dicho, sala):
+    """Cada pieza y cada lugar que pide el código están en su `.bin`, y todo lo que se toca abre una sección."""
+    crudo = gzip.decompress((WEB / "modelos" / f"{sala}.bin").read_bytes())
+    cab = json.loads(crudo[4:4 + int.from_bytes(crudo[:4], "little")])
+    js = (CIUDAD / "salas" / f"{sala}.js").read_text(encoding="utf-8")
+    moldes = {m["k"].removeprefix("bicho ") for m in cab["mallas"] if m["k"].startswith("bicho ")}
+    pide = set(re.findall(r'pieza\("([^"]+)"', js)) | ({"aguja"} if ".aguja(" in js else set())
+    assert pide <= moldes
+    assert set(re.findall(r'marcos\("([^"]+)"\)', js)) <= set(cab["archivo"].get("marcos", {}))
+    if ".letrero(" in js:
+        assert {f"letra {c}" for c in "ABCDEFGHIJKLMNÑOPQRSTUVWXYZÁÉÍÓÚ0123456789%-./"} <= moldes
+    alias = dicho[sala]["alias"]
+    abre = {s["id"] for caso in ("todo",) for s in dicho[sala][caso]["secciones"]}
+    # En la Garita hay cartas sin nadie: solo se tocan las que tienen proyecto
+    sueltas = {s for s in set(cab["secs"]) - {""} if alias.get(s, s) not in abre | {"salida"} and not re.fullmatch(r"(puerta|balcon)\d+", s)}
+    assert not sueltas
+
+
+def test_las_puertas_de_la_ciudad_llevan_a_una_sala_que_existe():
+    reglas, pagina = ((CIUDAD / f).read_text(encoding="utf-8") for f in ("estados.js", "sala.js"))
+    salas = set(re.findall(r'"(\w+)"', re.search(r"SALAS = \[(.*?)\]", pagina)[1]))
+    assert {m for m in re.findall(r'entrar: "/web/sala\.html\?e=(\w+)"', reglas)} == salas
+    for id_ in salas:
+        assert re.search(rf"^  {id_}: ", reglas, re.M)
+    for pagina_ in re.findall(r'entrar: "/web/(\w+\.html)', reglas):
+        assert (WEB / pagina_).exists()

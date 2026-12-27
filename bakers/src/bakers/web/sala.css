@@ -1,0 +1,14 @@
+/* Las salas de Bakerland por dentro: los letreros de LinNeo (linneo.css) y los estados de la ciudad (estados.css). Aquí va solo lo suyo. */
+.sala { background: #2B1C1F; }
+.sala .letrero { max-width: min(360px, calc(100vw - 2 * var(--hueco))); }
+.sala::after { content: ""; position: fixed; inset: 0; background: var(--tinta); opacity: 0; pointer-events: none; z-index: 5; }
+.saliendo::after { opacity: 1; transition: opacity .38s ease-in .6s; }
+.sala #cedula h2::first-letter { text-transform: uppercase; }
+.ligas { list-style: none; margin: 0; padding: 0; overflow-wrap: anywhere; }
+.ligas a { color: var(--vino); display: inline-block; min-height: 28px; padding: 2px 0; }
+.ligas a:hover { background: var(--vela); }
+
+/* Con una cédula abierta el letrero se encoge: lo que se ve ya tiene su nombre ahí */
+.sala.con-cedula .letrero { padding: 8px 10px; }
+.sala.con-cedula .letrero :is(h1, #resumen) { display: none; }
+.sala.con-cedula .botones { margin: 0; }
