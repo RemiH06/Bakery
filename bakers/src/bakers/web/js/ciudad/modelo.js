@@ -1,4 +1,4 @@
-// Lee un modelo de Bakerland (`modelos/*.bin`): un gzip con [largo u32][JSON][planos de bytes]. Lo escribe `zoo_empaca.mjs`.
+// Lee un modelo de Bakerland (`modelos/*.bin`): un gzip con [largo u32][JSON][planos de bytes]. Se arma fuera del repo.
 // Los vértices vienen como diferencias en zigzag, en dos planos de bytes; los índices, como distancia al vértice más nuevo.
 import * as T from "../../vendor/three-r186/three.module.min.js";
 

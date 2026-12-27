@@ -2,29 +2,31 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="dark">
-<meta name="theme-color" content="#140A0E">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light">
+<meta name="theme-color" content="#4B2726">
 <meta name="robots" content="noindex, nofollow">
 <title>Bakerland</title>
 <link rel="icon" href="/web/pay.svg" type="image/svg+xml">
-<link rel="stylesheet" href="/web/panel.css">
+<link rel="stylesheet" href="/web/linneo.css">
 <link rel="stylesheet" href="/web/ciudad.css">
 <script type="module" src="/web/js/ciudad/ciudad.js"></script>
 </head>
-<body class="ciudad">
+<body class="ciudad cargando">
+<canvas id="escena" aria-hidden="true"></canvas>
 <header>
-  <h1>Bakerland</h1>
-  <a href="/">Volver al panel</a>
+  <div class="letrero">
+    <h1>Bakerland</h1>
+    <div id="resumen" role="status"><p>Preguntando a las máquinas…</p></div>
+    <div class="botones">
+      <button id="abrir" type="button" aria-expanded="false" aria-controls="edificios">Edificios</button>
+      <a class="boton" href="/">Panel</a>
+    </div>
+    <nav id="edificios" aria-label="Edificios de la ciudad" hidden><ul></ul></nav>
+  </div>
 </header>
-<canvas id="maqueta" aria-hidden="true"></canvas>
-<main>
-  <p id="aviso" class="error" role="status"></p>
-  <div id="ficha"><p class="tenue">Preguntando a las máquinas…</p></div>
-  <label for="proceso">Otro monito</label>
-  <select id="proceso"></select>
-  <p id="voz" class="sr-only" role="status"></p>
-</main>
-<noscript><p class="aviso">Bakerland necesita JavaScript.</p></noscript>
+<main id="cedula" hidden></main>
+<p id="aviso" role="status">Abriendo la ciudad…</p>
+<noscript><p>Bakerland necesita JavaScript.</p></noscript>
 </body>
 </html>

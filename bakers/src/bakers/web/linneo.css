@@ -33,7 +33,8 @@ button, .boton { font: 700 16px/1.2 "Alegreya", Georgia, serif; color: var(--tin
 button:hover, .boton:hover { background: var(--vela); }
 button:active { translate: 0 1px; }
 :focus-visible { outline: 3px solid var(--vino); outline-offset: 2px; }
-#abrir { margin-top: 8px; }
+.botones { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.botones .boton { text-decoration: none; }
 #secciones { margin: 10px -8px -4px; overflow-y: auto; overscroll-behavior: contain; }
 #secciones ul { list-style: none; margin: 0; padding: 0; }
 #secciones button { display: flex; justify-content: space-between; gap: 22px; width: 100%; border-color: transparent; background: none; padding: 6px 8px; font-weight: 400; text-align: left; }
@@ -87,7 +88,7 @@ button:active { translate: 0 1px; }
   .letrero { padding: 6px 12px 8px; }
   .letrero h1 { font-size: 26px; }
   .con-cedula .letrero :is(#total, h1) { display: none; }
-  .con-cedula #abrir { margin: 0; }
+  .con-cedula .botones { margin: 0; }
 }
 @media (orientation: landscape) and (max-height: 500px) {
   .letrero h1 { font-size: 24px; }

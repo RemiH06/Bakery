@@ -58,7 +58,7 @@ export function crearCamara(camara) {
       if (!libre) pide.az = entre(pide.az, -TOPES.az, TOPES.az);
       pide.el = entre(pide.el + dy * .12, -TOPES.abajo - (libre ? 9 : 0), TOPES.arriba);
     },
-    acercar(k) { sola = false; pide.z = entre(pide.z * k, TOPES.cerca, base.d ? 1.45 : TOPES.lejos); },
+    acercar(k) { sola = false; pide.z = entre(pide.z * k, TOPES.cerca, base.d ? base.tope ?? 1.45 : TOPES.lejos); },
     // Un paso; dice si la imagen cambió
     paso(dt, instante) {
       const k = instante ? 1 : 1 - Math.exp(-dt * SUAVE);
