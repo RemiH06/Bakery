@@ -48,6 +48,23 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\remote\windows\job.ps1 sta
 
 Logs en `~\bakery-jobs\<nombre>.log`. Si el comando lanza un error, queda en el log y la tarea termina con código 1 (antes el log se quedaba en «inicio»).
 
+### Paso de Windows al WSL
+
+Lo que `tailscale serve` publica del WSL pasa por `wslrelay.exe`, que nace con la máquina virtual. En un arranque muy cargado puede no iniciar: los contenedores quedan sanos y lo del túnel de Cloudflare sigue (vive dentro del WSL), pero todo lo del WSL da 502 por Tailscale. `windows-a-wsl.ps1` lo revisa cada 10 min y, si falla durante unos 4 min, llega el aviso por ntfy. Alta, desde el clon:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\remote\windows\job.ps1 start windows-a-wsl $PWD "& .\remote\windows\windows-a-wsl.ps1" -Cada 10 -Proyecto bakery -Proceso windows-a-wsl -Usa bakery.wsl-debian
+```
+
+- **Confirmar:** `Get-Process wslrelay` no da nada, y el puerto contesta dentro del WSL pero no desde Windows.
+- **Arreglar:** reiniciar el WSL, que corta un par de minutos todos sus servicios. Docker primero, para que las bases cierren bien:
+
+```powershell
+wsl -d Debian -u root -- systemctl stop docker.socket docker
+wsl --shutdown
+Start-ScheduledTask bakery-wsl-debian
+```
+
 ## 3. Wake-on-LAN (opcional, cuando el clúster esté armado)
 
 El script ya deja lista la tarjeta de red si Pixilate tiene cable. Falta el BIOS (Asus B550, `Supr` al arrancar): `Advanced > APM Configuration`: `ErP Ready = Disabled`, `Power On By PCI-E = Enabled`. En la Pi:
