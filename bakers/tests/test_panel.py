@@ -55,6 +55,8 @@ def test_pegar_enlaces_y_ver_el_estado(url):
                                                                   "https://www.instagram.com/reel/AAA/")
     assert (b["seccion"], b["url"]) == ("Diseño", "https://www.instagram.com/p/BBB/")  # el encabezado manda
     assert d["marcha"].startswith("sin respuesta") and d["logs"] == {"cola": ["[cola] bajado AAA (1 hoy)"]}
+    breve = httpx.get(f"{url}/api/estado?breve=1", headers=YO).json()
+    assert breve == {"resumen": {"conteo": d["resumen"]["conteo"]}, "marcha": breve["marcha"], "cargados": None}
 
 
 POEMA = "\n  Arde la miel,\nno el agua.\n\n¿Quién nombra al río?   \n"

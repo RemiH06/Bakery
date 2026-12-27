@@ -56,13 +56,16 @@ def _cola_de(ruta: Path, n: int = RENGLONES) -> list[str]:
         return [x.rstrip() for x in deque(f, n)]
 
 
-def datos(logs: Path | None = None) -> dict:
-    """Todo lo que muestra el panel. La marcha puede faltar si llama-swap no responde."""
+def datos(logs: Path | None = None, breve: bool = False) -> dict:
+    """Todo lo que muestra el panel. La marcha puede faltar si llama-swap no responde. `breve`: solo la marcha y la cuenta
+    de la cola, para Bakerland, que pregunta cada pocos segundos (todo junto pesa medio mega)."""
     try:
         e = core.estado()
         marcha, cargados = e["marcha"], e["cargados"]
     except BakerError as err:
         marcha, cargados = f"sin respuesta: {str(err)[-120:]}", None
+    if breve:
+        return {"resumen": {"conteo": cola.estado()["conteo"]}, "marcha": marcha, "cargados": cargados}
     items = [{"clave": k, **{c: i.get(c) for c in ("url", "estado", "seccion", "etiqueta", "intentos",
                                                      "intentos_analisis", "error", "clase",
                                                      "enviado", "descargado", "procesado")},
@@ -190,7 +193,7 @@ class _Panel(agente.Base):
         if self._archivo(url.path):
             return
         if url.path == "/api/estado":
-            self._responder(200, datos(self.logs))
+            self._responder(200, datos(self.logs, breve=uno("breve") is not None))
         elif url.path == "/api/notas":
             if c := self._carpeta(q):
                 res = notas.buscar(c, uno("q") or "", uno("grupo"), uno("clase"), uno("mes"), _estados_cola())
