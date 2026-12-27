@@ -2,7 +2,7 @@
 // - El tren de pasajeros da vueltas mientras alguna máquina conteste; solo cruza al peñón si contesta la Pi.
 // - El de carga sale cuando algo se despliega, y se queda parado en el viaducto si espera visto bueno.
 // - El humo negro sale de donde algo falló; el blanco de la Caldera, de cuánto trabaja la GPU.
-// - Los silos se llenan con los discos y la memoria de video. Las lanchas y el teleférico son solo ambiente.
+// - Los relojes dan la hora. Los silos se llenan con los discos y la memoria de video. Las lanchas y el teleférico son solo ambiente.
 import * as T from "../../vendor/three-r186/three.module.min.js";
 
 const { sin, cos, min, max, floor, atan2, hypot, PI } = Math;
@@ -30,10 +30,10 @@ function via(puntos) {
 
 export function crearVida(cel, modelo) {
   const C = modelo.ciudad, VIAS = { meseta: via(C.anillo), penon: via(C.penon) }, z0 = C.zvia;
-  const M = new T.Matrix4(), a = new T.Vector2(), b = new T.Vector2(), v = new T.Vector3(), q = new T.Quaternion(), EJE = new T.Vector3(0, 0, 1), e = new T.Vector3();
+  const M = new T.Matrix4(), giro = new T.Matrix4(), a = new T.Vector2(), b = new T.Vector2(), v = new T.Vector3(), q = new T.Quaternion(), EJE = new T.Vector3(0, 0, 1), e = new T.Vector3();
   let ciudad = null, uso = 0, alguna = true, conPi = true;
 
-  for (const k of ["maquina", "carbonera", "coche", "vagon 0", "vagon 1", "vagon 2", "humo", "tizne", "cabina"]) cel.piezas.get("bicho " + k).malla.visible = false;  // son el molde de sus copias
+  for (const k of ["maquina", "carbonera", "coche", "vagon 0", "vagon 1", "vagon 2", "humo", "tizne", "cabina", "hora", "minuto"]) cel.piezas.get("bicho " + k).malla.visible = false;  // son el molde de sus copias
   const poner = (p, x, y, z, giro, escala = 1) => { p.malla.matrix.compose(v.set(x, y, z), q.setFromAxisAngle(EJE, giro), typeof escala === "number" ? e.setScalar(escala) : e.set(...escala)); p.malla.matrixWorldNeedsUpdate = true; p.centro.set(x, y, z); };
 
   // ---- trenes
@@ -89,6 +89,15 @@ export function crearVida(cel, modelo) {
     lanchas.forEach((p, i) => { const g = i * 2.1 + .5 + reloj * .035, r = 15.1 + .25 * sin(g * 3); poner(p, r * sin(g), -r * cos(g), C.rio[0] + .02 + .04 * sin(reloj * 1.1 + i * 2), g); });
   }
 
+  // ---- los relojes: la hora de verdad, en las cuatro carátulas de la torre y en la de la Estación
+  const relojes = C.relojes.map(([sec, ...m], i) => ({ lugar: M.clone().set(...m, 0, 0, 0, 1), hora: cel.copiar("bicho hora", `bicho hora ${i}`, sec), minuto: cel.copiar("bicho minuto", `bicho minuto ${i}`, sec) }));
+  let minuto = -1;
+  function horas() {
+    const f = new Date(), m = f.getMinutes(); if (m === minuto) return;
+    minuto = m;
+    for (const r of relojes) for (const [p, g] of [[r.hora, (f.getHours() % 12 + m / 60) * PI / 6], [r.minuto, m * PI / 30]]) cel.mover(p, giro.makeRotationY(g).premultiply(r.lugar), false);
+  }
+
   // ---- humo: bolas que suben y se deshacen; su lugar sale de la hora, sin guardar nada
   const columna = (molde, clave, n) => Array.from({ length: n }, (_, i) => cel.copiar("bicho " + molde, `bicho ${clave} ${i}`, ""));
   const negras = Array.from({ length: COLUMNAS }, (_, i) => ({ bolas: columna("tizne", `columna ${i}`, PENACHO), en: null })), blancas = C.chimeneas.map((c, i) => ({ bolas: columna("humo", `chimenea ${i}`, 6), en: c }));
@@ -133,7 +142,7 @@ export function crearVida(cel, modelo) {
   return {
     datos,
     mover(reloj, dt, quieto) {
-      trenes(reloj, dt, quieto); ambiente(reloj); luces(reloj, quieto);
+      trenes(reloj, dt, quieto); ambiente(reloj); horas(); luces(reloj, quieto);
       for (const c of negras) subir(c, reloj + 7, 17, 1.35, .06);
       for (const [i, c] of blancas.entries()) subir(c, reloj + i * 3 + 7, 2.5 + 5 * uso, uso > .04 ? .30 + .55 * uso : 0, .11);
     },
