@@ -36,6 +36,46 @@ ntfy_origen="$(getent passwd "$dueno" | cut -d: -f6)/.config/ntfy/bakery.env"
 # Copia de root: el usuario de siempre (con sudo) no puede cambiar el código que corre el servicio
 install -d -o root -g root -m 755 /opt/bakery-agente
 install -o root -g root -m 644 "$origen" /opt/bakery-agente/agente.py
+# Avisos por tema para Bakerland (cuentas.py): los cuenta el usuario de ntfy, el único que puede abrir su caché, y al
+# agente solo le deja números y nombres de tema. Sin red y sin ver las cuentas ni los tokens de ntfy.
+if [[ -f "$aqui/cuentas.py" ]] && id ntfy &>/dev/null; then
+  install -o root -g root -m 644 "$aqui/cuentas.py" /opt/bakery-agente/cuentas.py
+  install -d -o ntfy -g bakery-agente -m 750 /var/lib/bakery/latidos/cuentas
+  cat > /etc/systemd/system/bakery-cuentas.service <<EOF
+[Unit]
+Description=Cuentas para Bakerland: cuántos avisos salieron por tema
+
+[Service]
+Type=oneshot
+User=ntfy
+Group=bakery-agente
+UMask=0027
+ExecStart=/usr/bin/python3 -I /opt/bakery-agente/cuentas.py --carpeta /var/lib/bakery/latidos/cuentas avisos=/var/cache/ntfy/cache.db
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/bakery/latidos/cuentas
+InaccessiblePaths=-/etc/ntfy -/var/lib/ntfy
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=yes
+MemoryMax=64M
+EOF
+  cat > /etc/systemd/system/bakery-cuentas.timer <<EOF
+[Unit]
+Description=Cuentas para Bakerland cada 10 min
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=10min
+
+[Install]
+WantedBy=timers.target
+EOF
+fi
+
 # La página del panel, si viene junto a agente.py: solo se sirve con `pagina` y `panel` en la configuración
 if [[ -f "$(dirname "$origen")/web/index.html" ]]; then
   rm -rf /opt/bakery-agente/web
@@ -164,6 +204,10 @@ EOF
 systemctl daemon-reload
 systemctl enable bakery-agente.service >/dev/null
 systemctl restart bakery-agente.service
+if [[ -f /etc/systemd/system/bakery-cuentas.timer ]]; then
+  systemctl enable --now bakery-cuentas.timer >/dev/null
+  systemctl start bakery-cuentas.service || echo "Las cuentas de avisos fallaron: journalctl -u bakery-cuentas" >&2
+fi
 # Solo al tailnet; tailscale serve agrega Tailscale-User-Login, que el agente exige
 tailscale serve --bg --https=$puerto http://127.0.0.1:$puerto >/dev/null
 sleep 1

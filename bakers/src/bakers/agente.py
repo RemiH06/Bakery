@@ -477,6 +477,7 @@ _HORAS = {"m": 1 / 60, "h": 1, "d": 24}
 TOPE_CORRIDAS = 1000  # por proceso (~150 KB): una semana del que corre cada 10 min. El mismo número en job.ps1
 MAX_RESUMEN = 200
 MAX_USA = 16
+MAX_CUENTA = 64_000  # bytes de cada cuenta de cuentas.py
 
 
 def horas(texto: str) -> float:
@@ -548,6 +549,18 @@ def corridas(cfg: Config, nombre: str, n: int = 100) -> dict:
         except (ValueError, KeyError, TypeError, AttributeError):  # un renglón roto no tapa a los demás
             continue
     return {"servicio": nombre, "proyecto": l["proyecto"], "proceso": l["proceso"], "corridas": res}
+
+
+def cuentas(cfg: Config) -> dict:
+    """Lo que dejó `remote/debian/cuentas.py` junto a los latidos: {"avisos": {...}, "ryoko": {...}}, cada una con su `hora`."""
+    res = {}
+    for archivo in sorted((cfg.latidos / "cuentas").glob("*.json")):
+        try:
+            if archivo.stat().st_size <= MAX_CUENTA and isinstance(d := json.loads(archivo.read_text("utf-8")), dict):
+                res[archivo.stem] = d
+        except (OSError, ValueError):  # una ilegible es una que falta: la sala dice que no hay dato
+            continue
+    return {"nombre": cfg.nombre, "cuentas": res}
 
 
 def _estado_latido(codigo: int, edad_h: float, cada_h: float) -> str:
@@ -1083,6 +1096,8 @@ def atender(cfg: Config, metodo: str, ruta: str, consulta: dict, cuerpo: dict | 
             return 200, enlaces(cfg)
         if metodo == "GET" and ruta == "/api/red":
             return 200, red(cfg)
+        if metodo == "GET" and ruta == "/api/cuentas":
+            return 200, cuentas(cfg)
         if metodo == "GET" and ruta == "/api/corridas":
             return 200, corridas(cfg, (consulta.get("servicio") or [""])[0])
         if metodo == "POST" and ruta == "/api/accion":
@@ -1096,7 +1111,7 @@ def atender(cfg: Config, metodo: str, ruta: str, consulta: dict, cuerpo: dict | 
     return 404, {"error": "no existe"}
 
 
-RUTAS = ("/api/maquina", "/api/enlaces", "/api/red", "/api/log", "/api/corridas", "/api/accion", "/api/orden", "/api/despliegue")
+RUTAS = ("/api/maquina", "/api/enlaces", "/api/red", "/api/cuentas", "/api/log", "/api/corridas", "/api/accion", "/api/orden", "/api/despliegue")
 
 
 # --- En vivo (Server-Sent Events) -----------------------------------------------------------------------------

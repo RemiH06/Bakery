@@ -108,6 +108,20 @@ Cada latido suma su corrida (inicio, fin, código y un resumen de hasta 200 cara
 
 `agente-setup.sh` crea la carpeta (grupo `bakery-latidos`, setgid) y mete ahí a quien corrió sudo. Sus unidades de usuario lo ven tras reiniciar su manager. Los servicios sin latido toman su proyecto de `[proyecto]` en la configuración del agente (patrones de fnmatch, p. ej. `"mapo-*" = "mapo"`); el resto es de Bakery. Un latido sin servicio en la lista (una unidad de usuario) aparece igual, con su log del journal.
 
+### Cuentas para Bakerland
+
+Algunas salas enseñan lo que solo se sabe por dentro de un servicio. [`cuentas.py`](debian/cuentas.py) lo resume en `LATIDOS/cuentas/<cuál>.json` y el agente lo sirve en `/api/cuentas`. Solo lee, y de cada servicio saca lo mínimo:
+
+| Cuenta | De dónde | Qué deja |
+|---|---|---|
+| `avisos` | la caché de ntfy | cuántos por tema en un día y en tres, y la hora del último; nunca su título ni su texto |
+| `ryoko` | su SQLite | el viaje vigente más barato de cada ruta activa |
+| `proun` | `docker exec` en su contenedor | cuántos fondos hay entre todos y la hora del último; nunca de quién ni cómo se llaman |
+
+- **En una Pi con ntfy** lo instala `agente-setup.sh` como `bakery-cuentas.timer`, cada 10 min. Corre como el usuario `ntfy`, el único que puede abrir esa caché, sin red y sin ver sus llaves: el agente sigue sin poder leer un solo aviso.
+- **En el WSL de Pixilate** va en el cron: `*/10 * * * * python3 -I <clon>/remote/debian/cuentas.py --carpeta /mnt/c/Users/<usuario>/.bakers/latidos/cuentas ryoko=$HOME/srv/ryoko/data/ryoko.db proun=proun-proun-1 2>/dev/null`.
+- **Si una falla**, las demás siguen y su archivo se queda con la hora vieja: la sala lo dice. No deja latido porque nadie depende de estos números.
+
 ### Despliegue continuo (CD por jalado)
 
 El CI de cada proyecto (GitHub Actions, sin secretos ni runner propio) adelanta la rama `verde` solo cuando las pruebas pasan en ese commit. Cada máquina la jala: `remote/debian/cd.sh PROYECTO` corre cada 5 min por cron (`cd-setup.sh AGENTE LATIDOS PROYECTO`), con su configuración en `~/.config/bakery-cd/PROYECTO.conf` (cabecera de `cd.sh`). Pasos: candado, fetch, freno y modo, respaldo, checkout, desplegar, salud; si algo falla, regresa al commit anterior y no reintenta el malo.
