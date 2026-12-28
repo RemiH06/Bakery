@@ -13,7 +13,7 @@ from bakers import agente
 
 WEB = Path(agente.__file__).with_name("web")
 CIUDAD = WEB / "js" / "ciudad"
-SALAS = ["bakers", "estacion", "torre", "caldera", "silos", "garita"]
+SALAS = ["bakers", "estacion", "torre", "caldera", "silos", "garita", "correos", "mapo", "proun", "ryoko", "senku", "central", "tunel"]
 AHORA = datetime(2026, 12, 26, 12, 0)
 
 
@@ -25,8 +25,8 @@ def _hace(**que):
     return (AHORA - timedelta(**que)).isoformat()
 
 
-def _liga(proyecto, alcance, puerto, estado="responde", servicio=""):
-    return {"url": f"https://una-maquina.example:{puerto}", "proyecto": proyecto, "alcance": alcance, "servicio": servicio, "puerto": puerto, "estado": estado}
+def _liga(proyecto, alcance, puerto, estado="responde", servicio="", sitio="una-maquina"):
+    return {"url": f"https://{sitio}.example:{puerto}", "proyecto": proyecto, "alcance": alcance, "servicio": servicio, "puerto": puerto, "estado": estado}
 
 
 PIX = {"nombre": "pixilate", "lado": "meseta", "muda": False,
@@ -55,12 +55,15 @@ def _sin(maquina, *que):
 
 @pytest.fixture(scope="module")
 def dicho():
-    """Las seis salas en cada caso, en un solo arranque de node: en Aerilate cada uno tarda unos 5 s."""
+    """Todas las salas en cada caso, en un solo arranque de node: en Aerilate cada uno tarda unos 5 s."""
     if not shutil.which("node"):
         pytest.skip("sin node")
     casos = {"todo": {"maquinas": [PIX, PI], "estado": ESTADO}, "sin pi": {"maquinas": [PIX, {**PI, "muda": True}], "estado": ESTADO},
              "sin pixilate": {"maquinas": [{**PIX, "muda": True}, PI], "estado": None}, "nada": {"maquinas": []},
              "sin medir": {"maquinas": [_sin(PIX, "enlaces", "red") | {"recursos": _sin(PIX["recursos"], "gpu") | {"disco": _sin(PIX["recursos"]["disco"], "carpetas")}}, _sin(PI, "enlaces", "red")], "estado": ESTADO},
+             "de fuera": {"maquinas": [{**PIX, "enlaces": {"enlaces": [_liga("mapo", "público", 443, sitio="mapo"), _liga("uno-nuevo", "público", 443, sitio="uno"), _liga("uno-nuevo", "público", 8443, "falla", "api", "uno"),
+                                                                      _liga(None, "público", 443, sitio="suelto"), _liga(None, "tailnet", 7), _liga("senku", "público", 443, "no responde", sitio="senku")]}}, PI], "estado": ESTADO},
+             "de más": {"maquinas": [{**PIX, "servicios": [_s(f"proyecto-{i}", "despliegue", "bien") for i in range(12)], "enlaces": {"enlaces": [_liga(None, "público", 443, sitio=f"sitio-{i}") for i in range(11)]}}]},
              "saliendo": {"maquinas": [{**PIX, "servicios": [_s("mapo", "despliegue", "desplegando"), *PIX["servicios"][:1]]}, PI], "estado": ESTADO}}
     codigo = f"""const casos = {json.dumps(casos)}, sale = {{}}, ahora = {int(AHORA.timestamp() * 1000)};
         for (const s of {json.dumps(SALAS)}) {{ const m = await import({json.dumps((CIUDAD / "salas").as_uri())} + "/" + s + ".js"); sale[s] = {{ alias: m.ALIAS ?? {{}} }};
@@ -138,6 +141,53 @@ def test_garita_cartas_y_ruleta(dicho):
     assert g["sin medir"]["dns"] is None and g["sin medir"]["maquinas"] == []  # un agente viejo todavía no lo mide
 
 
+def test_correos_una_bandera_por_proyecto_que_pide_algo(dicho):
+    c = dicho["correos"]
+    piden = {_de(c["todo"], f"casillero{i}")["nombre"]: x["cuantos"] for i, x in enumerate(c["todo"]["casillas"])}
+    assert piden == {"LinNeo": 2, "Mapo": 1, "Proun": 0, "Ryoko": 0, "Senku": 0, "Tabularium": 0, "Bakery": 0, "Lo demás": 0}
+    assert c["todo"]["suena"] and _de(c["todo"], "campana")["dice"] == "3 cosas por atender"
+    assert not c["todo"]["reparte"] and _de(c["todo"], "ranura")["dice"] == "Sin dato"  # nadie dijo cómo va ntfy
+    muda = _de(c["sin pi"], "casillero7")  # una máquina que calla también es algo por atender
+    assert (muda["dice"], muda["animo"], muda["aviso"]) == ("1 pendiente", "fallo", "Sin respuesta")
+
+
+def test_mapo_una_capa_por_cosa(dicho):
+    m = dicho["mapo"]
+    assert m["todo"]["animos"] == ["fallo", "corre", "quieto"]  # respaldo, sitio y versión
+    assert m["todo"]["renglones"] == ["VERSIÓN ccccccc", "SITIO ABIERTO", "RESPALDO FALLÓ"]
+    assert len(_de(m["todo"], "capa1")["ligas"]) == 2 and m["saliendo"]["sale"]
+    assert _de(m["sin medir"], "capa1")["dice"] == "Sin dato" and m["sin pixilate"]["animos"] == ["nadie"] * 3
+
+
+def test_proun_y_senku_su_sitio_y_su_version(dicho):
+    p, s = dicho["proun"], dicho["senku"]
+    assert (p["todo"]["sitio"], _de(p["todo"], "disco")["dice"], p["de fuera"]["sitio"]) == ("fallo", "No responde", "nadie")
+    assert _de(p["de fuera"], "disco")["dice"] == "Sin dirección"  # se probó y no hay: no es lo mismo que no saber
+    assert (s["todo"]["animo"], _de(s["todo"], "poliedro")["dice"]) == ("nadie", "Ni idea")
+    assert (s["de fuera"]["animo"], _de(s["de fuera"], "poliedro")["dice"]) == ("fallo", "No")
+
+
+def test_ryoko_el_tablero_junta_lo_suyo(dicho):
+    r = dicho["ryoko"]["todo"]
+    assert sorted(x[:3] for x in r["renglones"]) == [["RESPALDO", "AYER", "BIEN"], ["SALUD", "11:30", "BIEN"]]
+    assert (r["animos"]["banda"], r["animos"]["vuelos"], r["animos"]["torre"]) == ("quieto", "quieto", "nadie")
+
+
+def test_central_un_tablero_por_proyecto_sin_edificio(dicho):
+    c = dicho["central"]
+    assert [(x["nombre"], x["animo"]) for x in c["de fuera"]["tableros"]] == [("recien-llegado", "quieto"), ("suelto", "corre"), ("uno-nuevo", "fallo")]
+    assert c["de fuera"]["bien"] == pytest.approx(2 / 3)
+    assert len(c["de más"]["tableros"]) == 9 and "proyecto-9" in " ".join(_de(c["de más"], "torre")["texto"])  # lo que no cabe se dice
+
+
+def test_tunel_una_boca_por_direccion_publica(dicho):
+    t = dicho["tunel"]
+    assert [(b["nombre"], b["bien"]) for b in t["de fuera"]["bocas"]] == [("mapo", True), ("senku", False), ("suelto", True), ("uno", False)]  # con una puerta que falla, la boca se cierra
+    assert _de(t["de fuera"], "cabina")["dice"] == "2 de 4 abiertas"
+    assert len({b["i"] for b in t["de más"]["bocas"]}) == 9 and "sitio-9" in " ".join(_de(t["de más"], "cabina")["texto"])
+    assert t["nada"]["bocas"] == [] and _de(t["sin medir"], "cabina")["dice"] == "Sin dato"
+
+
 @pytest.mark.parametrize("sala", SALAS)
 def test_el_modelo_trae_lo_que_la_sala_mueve(dicho, sala):
     """Cada pieza y cada lugar que pide el código están en su `.bin`, y todo lo que se toca abre una sección."""
@@ -145,15 +195,18 @@ def test_el_modelo_trae_lo_que_la_sala_mueve(dicho, sala):
     cab = json.loads(crudo[4:4 + int.from_bytes(crudo[:4], "little")])
     js = (CIUDAD / "salas" / f"{sala}.js").read_text(encoding="utf-8")
     moldes = {m["k"].removeprefix("bicho ") for m in cab["mallas"] if m["k"].startswith("bicho ")}
-    pide = set(re.findall(r'pieza\("([^"]+)"', js)) | ({"aguja"} if ".aguja(" in js else set())
+    pide = set(re.findall(r'pieza\("([^"]+)"', js)) | ({"aguja"} if ".aguja(" in js else set()) | ({"hora", "minuto"} if "t.reloj(" in js else set())
     assert pide <= moldes
     assert set(re.findall(r'marcos\("([^"]+)"\)', js)) <= set(cab["archivo"].get("marcos", {}))
+    grupos = {m["k"] for m in cab["mallas"]}
+    assert set(re.findall(r'fija\("([^"]+)"\)', js)) <= grupos
+    assert all(any(re.fullmatch(re.sub(r"\$\{.*?\}", r"\\d+", g), k) for k in grupos) for g in re.findall(r"fija\(`([^`]+)`\)", js))
     if ".letrero(" in js:
         assert {f"letra {c}" for c in "ABCDEFGHIJKLMNÑOPQRSTUVWXYZÁÉÍÓÚ0123456789%-./"} <= moldes
     alias = dicho[sala]["alias"]
     abre = {s["id"] for caso in ("todo",) for s in dicho[sala][caso]["secciones"]}
-    # En la Garita hay cartas sin nadie: solo se tocan las que tienen proyecto
-    sueltas = {s for s in set(cab["secs"]) - {""} if alias.get(s, s) not in abre | {"salida"} and not re.fullmatch(r"(puerta|balcon)\d+", s)}
+    # Hay cartas, tableros y bocas sin nadie: solo se tocan los que tienen algo
+    sueltas = {s for s in set(cab["secs"]) - {""} if alias.get(s, s) not in abre | {"salida"} and not re.fullmatch(r"(puerta|balcon|tablero|boca)\d+", s)}
     assert not sueltas
 
 

@@ -26,20 +26,20 @@ export const clave = (s) => `${s.proyecto}.${s.proceso || s.nombre}`;
 // El peñón es la Pi y la meseta es Pixilate: si una máquina calla, se apaga su mitad de la ciudad
 export const EDIFICIOS = {
   archivo: { nombre: "Archivo", que: "Las leyes de Tabularium", lado: "penon", entrar: "/web/archivo.html", al: "al Archivo" },
-  correos: { nombre: "Correos", que: "Los avisos al teléfono", lado: "penon" },
+  correos: { nombre: "Correos", que: "Los avisos al teléfono", lado: "penon", entrar: "/web/sala.html?e=correos", al: "a Correos" },
   garita: { nombre: "Garita", que: "Quién entra y qué se bloquea en la red", lado: "penon", entrar: "/web/sala.html?e=garita", al: "a la Garita" },
   reloj: { nombre: "Torre del reloj", que: "Todo lo que corre a sus horas", lado: "penon", entrar: "/web/sala.html?e=reloj", al: "a la Torre" },
   estacion: { nombre: "Estación", que: "Los despliegues y el panel", lado: "meseta", entrar: "/web/sala.html?e=estacion", al: "a la Estación" },
   bakers: { nombre: "Bakers", que: "Los modelos locales y su cola", lado: "meseta", entrar: "/web/sala.html?e=bakers", al: "a los Bakers" },
   linneo: { nombre: "LinNeo", que: "El zoológico de la vida", lado: "meseta", entrar: "/web/linneo.html", al: "a LinNeo" },
-  mapo: { nombre: "Mapo", que: "Los mapas de Guadalajara", lado: "meseta" },
-  senku: { nombre: "Senku", que: "Preguntas y respuestas con los modelos de casa", lado: "meseta" },
-  proun: { nombre: "Proun", que: "El sitio de Proun", lado: "meseta" },
-  ryoko: { nombre: "Ryoko", que: "Los viajes", lado: "meseta" },
-  central: { nombre: "La Central", que: "Los proyectos que todavía no tienen edificio", lado: "meseta" },
+  mapo: { nombre: "Mapo", que: "Los mapas de Guadalajara", lado: "meseta", entrar: "/web/sala.html?e=mapo", al: "a Mapo" },
+  senku: { nombre: "Senku", que: "Preguntas y respuestas con los modelos de casa", lado: "meseta", entrar: "/web/sala.html?e=senku", al: "a Senku" },
+  proun: { nombre: "Proun", que: "El sitio de Proun", lado: "meseta", entrar: "/web/sala.html?e=proun", al: "a Proun" },
+  ryoko: { nombre: "Ryoko", que: "Los viajes", lado: "meseta", entrar: "/web/sala.html?e=ryoko", al: "a Ryoko" },
+  central: { nombre: "La Central", que: "Los proyectos que todavía no tienen edificio", lado: "meseta", entrar: "/web/sala.html?e=central", al: "a La Central" },
   caldera: { nombre: "Caldera", que: "La GPU, los contenedores y los trabajos pesados", lado: "meseta", entrar: "/web/sala.html?e=caldera", al: "a la Caldera" },
   silos: { nombre: "Silos", que: "Los discos, la memoria de video y los respaldos de Bakery", lado: "meseta", entrar: "/web/sala.html?e=silos", al: "a los Silos" },
-  tunel: { nombre: "Túnel", que: "Por donde sale lo público", lado: "meseta" },
+  tunel: { nombre: "Túnel", que: "Por donde sale lo público", lado: "meseta", entrar: "/web/sala.html?e=tunel", al: "al Túnel" },
 };
 
 const DE_BAKERY = { bakers: "bakers", "bakers-vigilante": "bakers", cola: "bakers", analizar: "bakers", panel: "estacion",

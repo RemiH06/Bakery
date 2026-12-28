@@ -5,7 +5,7 @@ import { EDIFICIOS, urgencia } from "./estados.js";
 import { fila, medidor, quien } from "./cedula.js";
 import { crearMundo } from "./mundo.js";
 
-const SALAS = ["bakers", "estacion", "reloj", "caldera", "silos", "garita"], ARCHIVO = { reloj: "torre" };  // la torre se llama «reloj» en la ciudad
+const SALAS = ["bakers", "estacion", "reloj", "caldera", "silos", "garita", "correos", "mapo", "proun", "ryoko", "senku", "central", "tunel"], ARCHIVO = { reloj: "torre" };  // la torre se llama «reloj» en la ciudad
 const $ = (id) => document.getElementById(id);
 const lienzo = $("escena"), cedula = $("cedula"), nav = $("secciones"), abrir = $("abrir"), aviso = $("aviso"), resumen = $("resumen"), salida = $("salir");
 const reducido = matchMedia("(prefers-reduced-motion: reduce)"), URGE = ["fallo", "atrasado", "espera"];
