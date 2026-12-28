@@ -2,6 +2,8 @@
 // 1) La escena en dos texturas (color; pieza, clase y normal). 2) La tinta donde cambia la pieza, la distancia o la arista.
 // 3) Se promedia con los cuadros anteriores moviendo la imagen menos de un pixel: así la línea sale lisa sin dibujar al doble.
 import * as T from "../../vendor/three-r186/three.module.min.js";
+import { CIELO, uniformes as delCielo } from "./fondo.js";
+import { DE_NOCHE, crearFaroles, uniformes as deLaLuz } from "./faroles.js";
 
 const VISTA = 40;                   // grados verticales: abierta, para que lo cercano y lo lejano se separen
 export const QUIETO = 28;           // cuadros para que el promedio quede liso cuando nada se mueve
@@ -36,6 +38,9 @@ uniform vec3 cameraPosition; out float vEnfrente;
 #ifdef CIUDAD
 out vec3 vP; uniform int uPieza;
 #endif
+#ifdef NOCHE
+in float azar; flat out float vAzar;
+#endif
 void main() {
   int clase = int(normal.w) + 128, pieza = int(position.w), viento = pieza >> 12;
   vec3 p = position.xyz * uK, n = normal.xyz;
@@ -57,6 +62,9 @@ void main() {
   else if (viento == 1) w.xyz += vec3(sin(uT * .7 + w.x * .35 + w.z * .5), 0., cos(uT * .9 + w.x * .5)) * .045;    // copa
 #ifdef CIUDAD
   vP = w.xyz;
+#endif
+#ifdef NOCHE
+  vAzar = azar;
 #endif
   vN = mat3(modelMatrix) * n;
   vQue = ivec2(pieza & 4095, clase);
@@ -80,6 +88,9 @@ in float vEnfrente;
 #ifdef CIUDAD
 in vec3 vP; uniform float uT, uApaga; uniform vec4 uVentana;
 #endif
+#ifdef NOCHE
+${DE_NOCHE}
+#endif
 layout(location = 0) out vec4 oColor; layout(location = 1) out vec4 oDato;
 void main() {
 #ifdef CAMPANA
@@ -90,8 +101,9 @@ void main() {
 #endif
   vec3 n = normalize(vN) * (gl_FrontFacing ? 1. : -1.), claro = texelFetch(uClases, ivec2(vQue.y, 0), 0).rgb, c = claro;
   int marcas = int(texelFetch(uClases, ivec2(vQue.y, 2), 0).z * 255. + .5);  // 1: siempre a la luz; 2: con brillo
+  float luz = 1., brillo = 0.;
   if ((marcas & 1) == 0) {
-    float l = dot(n, uSol), a = max(fwidth(l), .004), luz = smoothstep(${CORTE} - a, ${CORTE} + a, l);
+    float l = dot(n, uSol), a = max(fwidth(l), .004); luz = smoothstep(${CORTE} - a, ${CORTE} + a, l);
     if (luz > 0. && all(lessThan(abs(vS.xy - .5), vec2(.499)))) luz *= smoothstep(.2, .8, texture(uMapa, vec3(vS.xy, vS.z - ${f5(.0009 * sesgo)} - ${f5(.0012 * sesgo)} * (1. - l))));
     c = mix(uBicho == 1 ? claro * .8 : texelFetch(uClases, ivec2(vQue.y, 1), 0).rgb, claro, luz);  // una mariposa no pierde su color a la sombra
     if ((marcas & 2) != 0) c = mix(c, sqrt(c) * .75 + .24, luz * smoothstep(.968, .976, dot(n, normalize(uSol + uMira))));
@@ -104,9 +116,14 @@ void main() {
     float a = atan(vP.x, -vP.y) * 15., r = length(vP.xy), o = sin(r * 5.3 + sin(a * .35) * 1.8);
     if (o > .9 && fract(a * .13 - uT * .06 + floor(r * .85) * .37) < .34) c = mix(c, vec3(1., .82, .70), .5);
   }
-  c = mix(c, vec3(.13, .10, .22) + c * .16, uApaga);             // la máquina no contesta
+  vec3 apagado = vec3(.13, .10, .22) + c * .16;
+#ifdef NOCHE
+  if (uNoche > 0.) { float b; c = mix(c, deNoche(claro, luz, n, efecto, b), uNoche) * mix(vec3(1.), vec3(.97, .85, 1.), 4. * uNoche * (1. - uNoche)); brillo = b * uNoche * (1. - uApaga); }
+  apagado = mix(vec3(.13, .10, .22) + c * .16, vec3(.055, .055, .115) + c * .30, uNoche);
 #endif
-  oColor = vec4(mix(c, vec3(1., .97, .86), uToca), 1.);
+  c = mix(c, apagado, uApaga);  // la máquina no contesta
+#endif
+  oColor = vec4(mix(c, vec3(1., .97, .86), uToca), brillo);  // cuánto resplandece
   vec3 o = n / (abs(n.x) + abs(n.y) + abs(n.z));
   vec2 e = o.z >= 0. ? o.xy : (1. - abs(o.yx)) * vec2(o.x >= 0. ? 1. : -1., o.y >= 0. ? 1. : -1.);
   vec2 q = floor((e * .5 + .5) * 15. + .5);
@@ -121,7 +138,16 @@ const PLANO = `precision highp float; in vec3 position; void main() { gl_Positio
 const ENTINTAR = (CERCA, LEJOS) => `${COMUN}
 uniform sampler2D uColor, uDato, uPares; uniform highp sampler2D uZ; uniform float uPixel; uniform vec4 uBruma; uniform vec2 uAire;  // color del aire y desde dónde empieza; en cuántos metros llega a su tope
 #ifdef CIUDAD
-uniform mat3 uRayo; uniform vec3 uCielo[4]; uniform vec2 uCuadro;
+uniform mat3 uRayo; uniform vec2 uCuadro;
+#ifdef NOCHE
+${CIELO}
+#else
+uniform vec3 uCielo[4];
+vec3 cielo(vec3 rayo, out float brillo) {  // el de una sala: cuatro tonos según qué tan alto se mira
+  float e = rayo.z; brillo = 0.;
+  return e < .06 ? mix(uCielo[0], uCielo[1], smoothstep(-.04, .06, e)) : e < .20 ? mix(uCielo[1], uCielo[2], smoothstep(.06, .20, e)) : mix(uCielo[2], uCielo[3], smoothstep(.20, .60, e));
+}
+#endif
 #endif
 layout(location = 0) out vec4 o;
 ivec2 tope;
@@ -152,14 +178,14 @@ void main() {
   }
   w = w > 0. ? clamp(.34 + .75 * w, 0., 1.) * clamp(1.25 - z / 110., .55, 1.) : 0.;
   float aire = z > ${f1(LEJOS * .97)} || dc.w > 0. ? 0. : uAire.y * smoothstep(uBruma.w, uBruma.w + uAire.x, z);  // lo lejano se aclara, tinta incluida
-  vec3 color = texelFetch(uColor, p, 0).rgb;
-#ifdef CIUDAD
-  if (z > ${f1(LEJOS * .97)}) {
-    float e = normalize(uRayo * vec3((gl_FragCoord.xy / uCuadro) * 2. - 1., 1.)).z;  // qué tan alto se mira
-    color = e < .06 ? mix(uCielo[0], uCielo[1], smoothstep(-.04, .06, e)) : e < .20 ? mix(uCielo[1], uCielo[2], smoothstep(.06, .20, e)) : mix(uCielo[2], uCielo[3], smoothstep(.20, .60, e));
-  }
+  vec4 cc = texelFetch(uColor, p, 0); vec3 color = cc.rgb, tinta = vec3(.092, .068, .110); float brillo = cc.a;
+#ifdef NOCHE
+  tinta = mix(tinta, vec3(.040, .038, .095), uNoche);
 #endif
-  o = vec4(mix(mix(color, vec3(.092, .068, .110), w), uBruma.rgb, aire), 1.);
+#ifdef CIUDAD
+  if (z > ${f1(LEJOS * .97)}) color = cielo(normalize(uRayo * vec3((gl_FragCoord.xy / uCuadro) * 2. - 1., 1.)), brillo);
+#endif
+  o = vec4(mix(mix(color, tinta, w), uBruma.rgb, aire * (1. - .7 * brillo)), brillo);
 }`;
 
 const PROMEDIAR = `precision highp float;
@@ -184,8 +210,20 @@ void main() {
   o = vec4(mix(clamp(v, lo, hi), c, uNuevo * exp(-1.6 * dot(lejos, lejos))), 1.);
 }`;
 
-const COPIAR = `precision highp float; uniform sampler2D uAhora; uniform vec2 uTam; out vec4 o;
-void main() { o = vec4(texture(uAhora, gl_FragCoord.xy / uTam).rgb, 1.); }`;
+// De noche, lo prendido resplandece: se junta en chico, se difumina a lo ancho y a lo alto, y se suma al final
+const JUNTAR = `precision highp float; uniform sampler2D uAhora; uniform vec2 uTam; layout(location = 0) out vec4 o;
+void main() { vec2 u = gl_FragCoord.xy / uTam; vec3 s = vec3(0.); for (int i = 0; i < 4; i++) { vec4 c = texture(uAhora, u + (vec2(i & 1, i >> 1) - .5) * .5 / uTam); s += c.rgb * c.a; } o = vec4(s * .25, 1.); }`;
+const DIFUMINAR = `precision highp float; uniform sampler2D uAhora; uniform vec2 uTam, uPaso; layout(location = 0) out vec4 o;
+void main() { vec3 s = vec3(0.); float t = 0.; for (int i = -8; i <= 8; i++) { float w = exp(-float(i * i) / 22.); s += texture(uAhora, (gl_FragCoord.xy + uPaso * float(i)) / uTam).rgb * w; t += w; } o = vec4(s / t, 1.); }`;
+
+const COPIAR = `precision highp float; uniform sampler2D uAhora, uBrillo; uniform vec2 uTam; uniform float uNoche; out vec4 o;
+void main() {
+  vec3 c = texture(uAhora, gl_FragCoord.xy / uTam).rgb;
+#ifdef NOCHE
+  if (uNoche > 0.) c = 1. - (1. - c) * (1. - min(vec3(1.), texture(uBrillo, gl_FragCoord.xy / uTam).rgb * 1.5 * uNoche));
+#endif
+  o = vec4(c, 1.);
+}`;
 
 const halton = (i, b) => { let f = 1, r = 0; for (; i > 0; i = Math.floor(i / b)) { f /= b; r += f * (i % b); } return r; };
 const TEMBLOR = Array.from({ length: 16 }, (_, i) => [halton(i + 1, 2) - .5, halton(i + 1, 3) - .5]);
@@ -211,13 +249,15 @@ function texturaPares(modelo) {  // 255 donde entre esos dos nombres sí va lín
 
 // Lanza si no hay WebGL 2: quien la llama deja la versión en texto
 export function crearCel(lienzo, modelo, lugar = LUGAR) {
-  const ciudad = !!lugar.cielo, defines = ciudad ? { CIUDAD: 1 } : {}, { sombra } = lugar;
+  // Las salas también son `ciudad` (ventanas, piezas apagadas, su cielo de cuatro tonos); la noche es solo de Bakerland por fuera
+  const deNoche = !!lugar.noche, ciudad = deNoche || !!lugar.cielo, defines = { ...(ciudad && { CIUDAD: 1 }), ...(deNoche && { NOCHE: 1 }) }, { sombra } = lugar;
   const render = new T.WebGLRenderer({ canvas: lienzo, antialias: false, alpha: false, powerPreference: "high-performance" });
   render.autoClear = false; render.setClearColor(lugar.fondo);
   const camara = new T.PerspectiveCamera(lugar.vista ?? VISTA, 1, lugar.cerca, lugar.lejos); camara.up.set(0, 0, 1);  // z arriba, como en Blender
   const quietas = new T.Scene(), sueltas = new T.Scene(), siluetas = new T.Scene(), lampara = new T.Vector3(...modelo.sol).normalize(), sol = lampara.clone();
   const comunes = { uClases: { value: texturaClases(modelo) }, uSolar: { value: new T.Matrix4() }, uSol: { value: sol },
-    uMira: { value: new T.Vector3() }, uMapa: { value: null }, uT: { value: 0 } };
+    uMira: { value: new T.Vector3() }, uMapa: { value: null }, uT: { value: 0 }, ...(deNoche && deLaLuz()) };
+  const faroles = deNoche ? crearFaroles(modelo) : null; if (faroles) comunes.uFaroles.value = faroles.textura;
   const piezas = new Map();  // clave de la malla -> { malla, sec, uToca, uAleteo }
 
   const tapar = new T.RawShaderMaterial({ glslVersion: T.GLSL3, vertexShader: SOMBRA, fragmentShader: NADA, side: T.DoubleSide, colorWrite: false });
@@ -242,7 +282,7 @@ export function crearCel(lienzo, modelo, lugar = LUGAR) {
   function agregar(m, clave = m.k, sec, partes = false) {
     const suelta = m.k.startsWith("bicho "), bicho = suelta ? BICHOS.indexOf(m.k.split(" ")[1]) + 1 || BICHOS.length : 0;
     const uniforms = { ...comunes, uK: { value: 1 / m.K }, uToca: { value: 0 }, uAleteo: { value: bicho === 1 ? .7 : 0 }, uBicho: { value: bicho } };
-    if (ciudad) Object.assign(uniforms, { uVentana: { value: new T.Vector4() }, uApaga: { value: 0 }, uPieza: { value: 0 } });
+    if (ciudad) Object.assign(uniforms, { uVentana: { value: new T.Vector4() }, uApaga: { value: 0 }, uPieza: { value: 0 }, uCasas: { value: 0 }, uBrasa: { value: -99 } });
     const malla = new T.Mesh(m.geometrias[0], new T.RawShaderMaterial({ glslVersion: T.GLSL3, vertexShader: VERTICE, fragmentShader: colorear, uniforms, side: T.DoubleSide, defines: { ...defines, ...(m.k === "campana" && { CAMPANA: 1 }), ...(m.k === lugar.vidrio && { VIDRIO: 1 }) } }));
     malla.matrixAutoUpdate = false;
     if (m.pose) malla.matrix.fromArray(m.pose);
@@ -250,7 +290,7 @@ export function crearCel(lienzo, modelo, lugar = LUGAR) {
     const bola = m.geometrias[0].boundingSphere;
     const pieza = { malla, K: m.K, suelta, pared: ciudad ? 0 : m.k.startsWith("tierra ") ? -.45 : m.lo[2] < -4 && m.sec ? -.1 : 0, fijo: AL_FINAL[m.k], geometrias: m.geometrias, sec: m.sec, pose: m.pose,
       centro: m.pose ? new T.Vector3(...m.pose.slice(12, 15)) : bola.center.clone(), radio: ciudad && !suelta ? bola.radius : 0,
-      uToca: uniforms.uToca, uAleteo: uniforms.uAleteo, uVentana: uniforms.uVentana, uApaga: uniforms.uApaga, uBicho: uniforms.uBicho };
+      uToca: uniforms.uToca, uAleteo: uniforms.uAleteo, uVentana: uniforms.uVentana, uApaga: uniforms.uApaga, uCasas: uniforms.uCasas, uBrasa: uniforms.uBrasa, uBicho: uniforms.uBicho };
     if (!suelta && !SIN_SOMBRA.has(m.k) && !lugar.sinSombra?.test(m.k)) darSombra(pieza);
     if (sec !== undefined) { pieza.sec = sec; uniforms.uPieza.value = numerar(pieza, m, partes); }
     piezas.set(clave, pieza);
@@ -282,13 +322,14 @@ export function crearCel(lienzo, modelo, lugar = LUGAR) {
   const pase = (fragmentShader, uniforms) => new T.RawShaderMaterial({ defines, glslVersion: T.GLSL3, vertexShader: PLANO, fragmentShader, uniforms, depthTest: false, depthWrite: false });
   const tam = { value: new T.Vector2() }, sale = { value: new T.Vector2() }, zs = { value: null };
   const entintar = pase(ENTINTAR(lugar.cerca, lugar.lejos), { uClases: comunes.uClases, uPares: { value: texturaPares(modelo) }, uColor: { value: null }, uDato: { value: null }, uZ: zs, uPixel: { value: 0 }, uBruma: { value: new T.Vector4(...lugar.aire, 30) }, uAire: { value: new T.Vector2(lugar.bruma.largo, lugar.bruma.tope) },
-    uRayo: { value: new T.Matrix3() }, uCuadro: tam, uCielo: { value: (lugar.cielo ?? []).map(c => new T.Vector3(...c)) } });
+    ...(ciudad && { uRayo: { value: new T.Matrix3() }, uCuadro: tam }), ...(deNoche ? { uNoche: comunes.uNoche, ...delCielo(), uCam: { value: camara.position } } : ciudad && { uCielo: { value: lugar.cielo.map(c => new T.Vector3(...c)) } }) });
   const promediar = pase(PROMEDIAR, { uAhora: { value: null }, uAntes: { value: null }, uDato: { value: null }, uZ: zs, uVuelta: { value: new T.Matrix4() }, uTam: tam, uSale: sale, uTiembla: { value: new T.Vector2() }, uNuevo: { value: 1 } });
-  const copiar = pase(COPIAR, { uAhora: { value: null }, uTam: sale });
+  const copiar = pase(COPIAR, { uAhora: { value: null }, uTam: sale, ...(deNoche && { uBrillo: { value: null }, uNoche: comunes.uNoche }) });
+  const tamBrillo = { value: new T.Vector2() }, juntar = pase(JUNTAR, { uAhora: { value: null }, uTam: tamBrillo }), difuminar = pase(DIFUMINAR, { uAhora: { value: null }, uTam: tamBrillo, uPaso: { value: new T.Vector2() } });
   const sola = new T.Camera();
   const pasar = (material, destino) => { plano.material = material; render.setRenderTarget(destino); render.render(plano, sola); };
 
-  let g = null, tinta = null, luego = null, antes = null, n = 0, fresca = true;
+  let g = null, tinta = null, luego = null, antes = null, brillos = [], n = 0, fresca = true;
   const desvio = new T.Matrix3(), previa = new T.Matrix4(), ahora = new T.Matrix4();
   const textura = { minFilter: T.NearestFilter, magFilter: T.NearestFilter, generateMipmaps: false, depthBuffer: false };
 
@@ -297,13 +338,31 @@ export function crearCel(lienzo, modelo, lugar = LUGAR) {
     const nitidez = Math.min(devicePixelRatio, 2, Math.sqrt(MAXIMO / (ancho * alto))), W = Math.round(ancho * nitidez), H = Math.round(alto * nitidez);
     render.setPixelRatio(1); render.setSize(W, H, false); sale.value.set(W, H);
     const w = Math.max(2, Math.round(W * escala)), h = Math.max(2, Math.round(H * escala));
-    for (const x of [g, tinta, luego, antes]) x?.dispose();
+    for (const x of [g, tinta, luego, antes, ...brillos]) x?.dispose();
     g = new T.WebGLRenderTarget(w, h, { ...textura, count: 2, depthBuffer: true, depthTexture: new T.DepthTexture(w, h, T.UnsignedIntType) });
     tinta = new T.WebGLRenderTarget(w, h, { ...textura, minFilter: T.LinearFilter, magFilter: T.LinearFilter });
     [luego, antes] = [0, 1].map(() => new T.WebGLRenderTarget(W, H, { ...textura, minFilter: T.LinearFilter, magFilter: T.LinearFilter, format: T.RGBFormat, type: T.UnsignedInt101111Type }));
+    if (deNoche) { tamBrillo.value.set(Math.ceil(W / 5), Math.ceil(H / 5)); brillos = [0, 1].map(() => new T.WebGLRenderTarget(tamBrillo.value.x, tamBrillo.value.y, { ...textura, minFilter: T.LinearFilter, magFilter: T.LinearFilter })); }
     tam.value.set(w, h); zs.value = g.depthTexture;
     entintar.uniforms.uColor.value = g.textures[0]; entintar.uniforms.uDato.value = promediar.uniforms.uDato.value = g.textures[1]; promediar.uniforms.uAhora.value = tinta.texture;
     fresca = true;
+  }
+
+  function resplandecer() {
+    const [a, b] = brillos, pinta = (de, x, y, a_) => { difuminar.uniforms.uAhora.value = de.texture; difuminar.uniforms.uPaso.value.set(x, y); pasar(difuminar, a_); };
+    juntar.uniforms.uAhora.value = tinta.texture; pasar(juntar, a);
+    for (const k of [1, 2.4]) { pinta(a, k, 0, b); pinta(b, 0, k, a); }
+    copiar.uniforms.uBrillo.value = a.texture;
+  }
+
+  // Qué tan de noche es (0 a 1), con qué fondo y de qué fecha. Los colores de cada hora son de `lugar`
+  let fondo = null; const U = entintar.uniforms;
+  function anochecer(k, suFondo, fecha) {
+    const [a, b, t] = k < .5 ? [lugar, lugar.ocaso, 2 * k] : [lugar.ocaso, lugar.noche, 2 * k - 1], mezcla = (x, y) => x.map((v, i) => v + (y[i] - v) * t);  // directo de naranja a azul pasaría por café
+    const poner = (v, x, y) => { [v.x, v.y, v.z] = mezcla(x, y); };
+    comunes.uNoche.value = k; poner(U.uPapel.value, a.papel, b.papel); poner(U.uRaya.value, a.raya, b.raya); U.uMonte.value.forEach((v, i) => poner(v, a.monte[i], b.monte[i]));
+    poner(U.uBruma.value, a.aire, b.aire);
+    fondo = suFondo; fondo.poner(U, fecha);
   }
 
   // `vista`: hacia dónde ve la cámara (az, en grados) y a qué distancia está lo que mira (d). `abierta`: la sección que se mira, siempre con detalle
@@ -311,6 +370,7 @@ export function crearCel(lienzo, modelo, lugar = LUGAR) {
     alumbrar(vista.az); entintar.uniforms.uBruma.value.w = vista.d - lugar.bruma.antes;
     comunes.uT.value = t; camara.updateMatrixWorld(); camara.getWorldDirection(comunes.uMira.value).negate();
     if (ciudad) {  // de la pantalla al rayo de cada pixel, para el cielo
+      fondo?.apuntar(U, camara.position);
       const a = Math.tan(camara.fov * Math.PI / 360), e = camara.matrixWorld.elements, P = camara.projectionMatrix.elements;
       entintar.uniforms.uRayo.value.set(e[0], e[4], -e[8], e[1], e[5], -e[9], e[2], e[6], -e[10]).multiply(desvio.set(a * camara.aspect, 0, P[8] / P[0], 0, a, P[9] / P[5], 0, 0, 1));
     }
@@ -330,6 +390,7 @@ export function crearCel(lienzo, modelo, lugar = LUGAR) {
     pasar(entintar, tinta);
     promediar.uniforms.uAntes.value = antes.texture; promediar.uniforms.uNuevo.value = fresca ? 1 : NUEVO; fresca = false;
     pasar(promediar, luego);
+    if (comunes.uNoche?.value > 0) resplandecer();
     copiar.uniforms.uAhora.value = luego.texture; pasar(copiar, null);
     [luego, antes] = [antes, luego];
   }
@@ -350,5 +411,5 @@ export function crearCel(lienzo, modelo, lugar = LUGAR) {
     if (pieza.silueta) { chica(pieza); movida = true; }
   }
 
-  return { render, camara, piezas, agregar, copiar: (k, clave, sec, partes) => agregar(modelo.mallas.find(m => m.k === k), clave, sec, partes), mover, darSombra, medir, cuadro, tocar, tam: tam.value };
+  return { render, camara, piezas, faroles, faro: comunes.uFaro?.value, anochecer, agregar, copiar: (k, clave, sec, partes) => agregar(modelo.mallas.find(m => m.k === k), clave, sec, partes), mover, darSombra, medir, cuadro, tocar, tam: tam.value };
 }

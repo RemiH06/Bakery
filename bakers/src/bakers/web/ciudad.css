@@ -1,6 +1,12 @@
 /* Bakerland: los mismos letreros de LinNeo (linneo.css) sobre el atardecer de la ciudad. Aquí va solo lo que es suyo; lo que
    comparte con sus salas (los estados, los procesos y las medidas) está en estados.css. */
 .ciudad { background: #F0A583; }
+/* De noche los letreros se oscurecen con la ciudad: ciruela en vez de crema, con la orilla de tinta */
+.noche { --crema: #2A203C; --clara: #3A2D52; --caoba: #8C5A3E; --tinta: #F4E9D4; --vino: #FFC36B; --cafe: #CBB8AE; --vela: #4C385F; --rojo: #FF9A8C; --ambar: #FFC36B; --verde: #9ADBAA; color-scheme: dark; }
+.noche .ciudad { background: #1B2C38; }
+.noche :is(.letrero, #cedula) { outline-color: #120E1E; }
+.noche :is(button, .boton) { border-color: #8E7C9C; }
+.noche #edificios button { border-color: transparent; }
 .ciudad .letrero { max-width: min(360px, calc(100vw - 2 * var(--hueco))); }
 /* La lista: nombre y estado en palabras, con la misma marca que las filas de la cédula */
 #edificios { margin: 10px -8px -4px; overflow-y: auto; overscroll-behavior: contain; min-height: 0; }
@@ -13,7 +19,7 @@
 #edificios [data-animo] :is(span:first-child) { color: inherit; }
 
 /* Al entrar a un edificio la ciudad se va a oscuras; el interior abre con su propia luz */
-.ciudad::after { content: ""; position: fixed; inset: 0; background: var(--tinta); opacity: 0; pointer-events: none; z-index: 5; }
+.ciudad::after { content: ""; position: fixed; inset: 0; background: #1C1420; opacity: 0; pointer-events: none; z-index: 5; }
 .entrando::after { opacity: 1; transition: opacity .38s ease-in .66s; }
 
 @media (orientation: portrait) {

@@ -3,6 +3,8 @@
 // - El de carga sale cuando algo se despliega, y se queda parado en el viaducto si espera visto bueno.
 // - El humo negro sale de donde algo falló; el blanco de la Caldera, de cuánto trabaja la GPU.
 // - Los relojes dan la hora. Los silos se llenan con los discos y la memoria de video. Las lanchas y el teleférico son solo ambiente.
+// - De noche, los postes prendidos son la máquina que contesta; las ventanas de las casas, cuánto trabaja su procesador; y cada
+//   edificio alumbra su barrio según su estado: rojo si algo falló, con el humo encendido para que se vea contra el cielo.
 import * as T from "../../vendor/three-r186/three.module.min.js";
 
 const { sin, cos, min, max, floor, atan2, hypot, PI } = Math;
@@ -14,6 +16,14 @@ const PENACHO = 13, COLUMNAS = 4, ESTELA = 12;  // bolas de humo por columna, co
 const LUZ = {  // color y qué tanto tapa el de la ventana
   corre: [1, .80, .42, .9], quieto: [.98, .74, .40, .55], descansa: [.30, .30, .46, .85], espera: [1, .62, .16, .95],
   atrasado: [1, .42, .12, .95], fallo: [.93, .12, .12, 1], nadie: [.10, .09, .17, 1], libre: [.30, .78, .42, 1],
+};
+const LUZ_NOCHE = {
+  corre: [1, .87, .52, 1], quieto: [.96, .68, .33, .86], descansa: [.24, .28, .46, .9], espera: [1, .66, .18, 1],
+  atrasado: [1, .44, .14, 1], fallo: [1, .16, .14, 1], nadie: [.06, .06, .12, 1], libre: [.40, .92, .55, 1],
+};
+const BARRIO = {  // la luz que le da cada edificio a su barrio: color, fuerza y qué tan lejos llega
+  corre: [1, .78, .42, 1.15, 1], quieto: [1, .68, .36, .74, .80], descansa: [.42, .52, .85, .26, .60], espera: [1, .58, .10, 1.2, 1.15],
+  atrasado: [1, .40, .10, 1.3, 1.2], fallo: [1, .13, .10, 1.7, 1.45],
 };
 
 // Una vía cerrada: de los metros recorridos al punto y su rumbo
@@ -28,10 +38,12 @@ function via(puntos) {
   } };
 }
 
-export function crearVida(cel, modelo) {
+// `ahora()`: la hora que se enseña
+export function crearVida(cel, modelo, ahora = () => new Date()) {
   const C = modelo.ciudad, VIAS = { meseta: via(C.anillo), penon: via(C.penon) }, z0 = C.zvia;
   const M = new T.Matrix4(), giro = new T.Matrix4(), a = new T.Vector2(), b = new T.Vector2(), v = new T.Vector3(), q = new T.Quaternion(), EJE = new T.Vector3(0, 0, 1), e = new T.Vector3();
-  let ciudad = null, uso = 0, alguna = true, conPi = true;
+  let ciudad = null, uso = 0, alguna = true, conPi = true, noche = 0;
+  const casas = [...cel.piezas].filter(([k]) => /^barrio/.test(k)).map(([k, p]) => ({ p, lado: k.includes("penon") ? "penon" : "meseta" })), trabaja = { meseta: 0, penon: 0 };
 
   for (const k of ["maquina", "carbonera", "coche", "vagon 0", "vagon 1", "vagon 2", "humo", "tizne", "cabina", "hora", "minuto"]) cel.piezas.get("bicho " + k).malla.visible = false;  // son el molde de sus copias
   const poner = (p, x, y, z, giro, escala = 1) => { p.malla.matrix.compose(v.set(x, y, z), q.setFromAxisAngle(EJE, giro), typeof escala === "number" ? e.setScalar(escala) : e.set(...escala)); p.malla.matrixWorldNeedsUpdate = true; p.centro.set(x, y, z); };
@@ -73,6 +85,10 @@ export function crearVida(cel, modelo) {
         else if (andar(carga, dt, cerca(carga, pasajeros) ? 0 : falta > 0 ? min(PASO, .25 + falta * .7) : PASO)) { if (!espera && !despliega) carga.visible = false; else carga.via = espera ? "penon" : despliega.lado; }
       } else if (despliega) Object.assign(carga, { visible: true, via: despliega.lado, s: 0, vel: 0 });  // sale de la estación
     }
+    [pasajeros, carga].forEach((t, i) => {  // su faro alumbra la vía
+      if (!t.visible) { cel.faro[i].set(999, 999, 1, 0); return; }
+      const V = VIAS[t.via]; V.en(t.s + 1.2, a); V.en(t.s + .6, b); const l = hypot(a.x - b.x, a.y - b.y) || 1; cel.faro[i].set(a.x, a.y, (a.x - b.x) / l, (a.y - b.y) / l);
+    });
     colocar(pasajeros); colocar(carga); vapor(pasajeros, reloj, quieto); vapor(carga, reloj, quieto);
   }
 
@@ -93,7 +109,7 @@ export function crearVida(cel, modelo) {
   const relojes = C.relojes.map(([sec, ...m], i) => ({ lugar: M.clone().set(...m, 0, 0, 0, 1), hora: cel.copiar("bicho hora", `bicho hora ${i}`, sec), minuto: cel.copiar("bicho minuto", `bicho minuto ${i}`, sec) }));
   let minuto = -1;
   function horas() {
-    const f = new Date(), m = f.getMinutes(); if (m === minuto) return;
+    const f = ahora(), m = f.getMinutes(); if (m === minuto) return;
     minuto = m;
     for (const r of relojes) for (const [p, g] of [[r.hora, (f.getHours() % 12 + m / 60) * PI / 6], [r.minuto, m * PI / 30]]) cel.mover(p, giro.makeRotationY(g).premultiply(r.lugar), false);
   }
@@ -124,23 +140,30 @@ export function crearVida(cel, modelo) {
     const fallan = Object.values(ciudad).filter(x => x.animo === "fallo"); negras.forEach((c, i) => { c.en = fallan[i] ? en(fallan[i].id) : null; for (const p of c.bolas) p.sec = fallan[i]?.id ?? ""; });
     // Lo que se llena: el disco de Pixilate, el de la Pi y la memoria de video
     const lleno = [meseta?.recursos?.disco, penon?.recursos?.disco].map(d => d ? 1 - d.libre_gb / d.total_gb : 0).concat(g?.vram_total_gb ? g.vram_usada_gb / g.vram_total_gb : 0);
+    // La luz de noche. Unas cuantas ventanas quedan prendidas aunque la máquina no haga nada: apagadas todas querría decir que no contesta
+    const viva = { meseta: !!meseta && !meseta.muda, penon: !!penon && !penon.muda };
+    cel.faroles.pintar(l => viva[l], Object.values(ciudad).filter(x => BARRIO[x.animo]).map(x => { const [x_, y, z, r] = C.plazas[x.id] ?? C.tunel, [R, G, B, f, k] = BARRIO[x.animo]; return { x: x_, y, z: z + 1.1, r: (r * 1.75 + 1.8) * k, f, color: [R, G, B] }; }));
+    for (const [l, m] of [["meseta", meseta], ["penon", penon]]) trabaja[l] = viva[l] ? .14 + .86 * Math.sqrt((m.recursos?.cpu ?? 0) / 100) : 0;
+    for (const c of negras) for (const p of c.bolas) p.uBrasa.value = c.en ? c.en[2] : -99;
     niveles.forEach((p, i) => { const [x, y, z, alto] = C.silos[i]; poner(p, x, y, z, 0, [1.0, 1.0, max(.03, lleno[i]) * alto]); });
   }
 
   function luces(reloj, quieto) {
     if (!ciudad) return;
+    for (const { p, lado } of casas) p.uCasas.value += (trabaja[lado] - p.uCasas.value) * (quieto ? 1 : .02);
     const late = quieto ? 1 : .5 + .5 * sin(reloj * 4.2);
     const apagado = { meseta: ciudad.estacion.animo === "nadie" ? 1 : 0, penon: ciudad.archivo.animo === "nadie" ? 1 : 0 };
     for (const [k, p] of cel.piezas) {
       if (!p.uVentana) continue;
       const lado = p.sec && ciudad[p.sec] ? ciudad[p.sec].lado : / penon|^penon|cascada/.test(k) ? "penon" : /^(barrio|faroles) meseta|^(calles|andadores|pared meseta)/.test(k) ? "meseta" : "", an = k === "bicho senal" ? espera ? "fallo" : "libre" : p.sec && ciudad[p.sec] ? ciudad[p.sec].animo : apagado[lado] ? "nadie" : "corre";
-      const [r, g, z, m] = LUZ[an]; p.uVentana.value.set(r, g, z, an === "fallo" || an === "atrasado" || an === "espera" ? m * (.55 + .45 * late) : m);
+      const [r, g, z, m] = LUZ[an].map((x, i) => x + (LUZ_NOCHE[an][i] - x) * noche); p.uVentana.value.set(r, g, z, an === "fallo" || an === "atrasado" || an === "espera" ? m * (.55 + .45 * late) : m);
       const oscuro = lado ? apagado[lado] * .8 : 0; p.uApaga.value += (oscuro - p.uApaga.value) * (quieto ? 1 : .05);
     }
   }
 
   return {
     datos,
+    anochecer(k) { noche = k; },
     mover(reloj, dt, quieto) {
       trenes(reloj, dt, quieto); ambiente(reloj); horas(); luces(reloj, quieto);
       for (const c of negras) subir(c, reloj + 7, 17, 1.35, .06);

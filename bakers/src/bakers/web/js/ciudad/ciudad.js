@@ -4,18 +4,24 @@ import { el, hora, poner } from "../util.js";
 import { EDIFICIOS, pendientes, repartir, TEXTO, urgencia } from "./estados.js";
 import { fila, medidor, nombreDe } from "./cedula.js";
 import { crearMundo } from "./mundo.js";
+import { noche } from "./cielo.js";
 
 const GENERAL = { r: 0, z: 1.6, el: 19, d: 70, angosta: 104, tope: 1.22 };
 const LUGAR = {
   cerca: 2, lejos: 240, lejania: 30, fondo: 0xf0a583, aire: [.93, .66, .55], bruma: { antes: 0, largo: 130, tope: .62 },
-  sombra: { ancho: 40, alto: 32, centro: 2, dista: 80, hasta: 170 }, sinSombra: /^(cerros|nubes|campo|rio|terreno)/, vidrio: "edif linneo",
-  cielo: [[.97, .72, .54], [.92, .55, .47], [.52, .33, .53], [.23, .21, .40]],
+  sombra: { ancho: 40, alto: 32, centro: 2, dista: 80, hasta: 170 }, sinSombra: /^(campo|rio|terreno)/, vidrio: "edif linneo",
+  // El cielo es papel con rayas de tinta; los cerros, de los de cerca a los de lejos, y su tinta
+  papel: [.985, .775, .575], raya: [.905, .560, .455], monte: [[.690, .575, .420], [.890, .680, .575], [.36, .20, .28]],
+  ocaso: { papel: [.800, .470, .455], raya: [.455, .255, .400], monte: [[.270, .205, .315], [.505, .345, .435], [.165, .085, .200]], aire: [.500, .345, .420] },
+  noche: { papel: [.225, .345, .415], raya: [.070, .125, .200], monte: [[.050, .098, .138], [.125, .215, .282], [.020, .034, .070]], aire: [.085, .155, .205] },
 };
 
 const $ = (id) => document.getElementById(id);
 const lienzo = $("escena"), cedula = $("cedula"), nav = $("edificios"), abrir = $("abrir"), aviso = $("aviso"), resumen = $("resumen");
 const reducido = matchMedia("(prefers-reduced-motion: reduce)");
 const { mundo, arrancar: preguntar, aviso: sinDatos } = crearMundo({ cambio: actualizar }), CON_DUENO = ["estacion", "reloj", "central", "tunel", "silos"];  // donde se juntan procesos de varios proyectos
+// ?h=22 enseña la ciudad a esa hora, sin esperar a que anochezca
+const HORA = new URLSearchParams(location.search).get("h"), ahora = () => { const f = new Date(); if (HORA > "" && HORA >= 0 && HORA < 24) f.setHours(Math.floor(HORA), HORA % 1 * 60); return f; };
 let ciudad = repartir([]), edificio = "", escena = null, pintado = "", resumido = "", listado = "";
 
 // ---------------------------------------------------------------- lo que se lee
@@ -119,8 +125,8 @@ function desplegar(si) { nav.hidden = !si; abrir.setAttribute("aria-expanded", s
 // ---------------------------------------------------------------- la escena
 
 async function montar() {
-  const [{ cargarModelo }, { crearCel }, { crearCamara }, { crearVisor }, { crearVida }] = await Promise.all(["modelo", "cel", "camara", "visor", "vida"].map(x => import(`./${x}.js`)));
-  const modelo = await cargarModelo("/web/modelos/ciudad.bin"), cel = crearCel(lienzo, modelo, LUGAR), vida = crearVida(cel, modelo), { plazas, altos, tunel, bocas: [, boca] } = modelo.ciudad;
+  const [{ cargarModelo }, { crearCel }, { crearCamara }, { crearVisor }, { crearVida }, { cargarFondo }] = await Promise.all(["modelo", "cel", "camara", "visor", "vida", "fondo"].map(x => import(`./${x}.js`)));
+  const [modelo, fondo] = await Promise.all([cargarModelo("/web/modelos/ciudad.bin"), cargarFondo()]), cel = crearCel(lienzo, modelo, LUGAR), vida = crearVida(cel, modelo, ahora), { plazas, altos, tunel, bocas: [, boca] } = modelo.ciudad;
   const visor = crearVisor(lienzo, { cel, camara: crearCamara(cel.camara), reducido, tapa: () => cedula.hidden ? null : cedula.getBoundingClientRect(), actual: () => edificio,
     mover: vida.mover, tocar: (id) => { if (Object.hasOwn(EDIFICIOS, id)) ir(id); }, perder: sinEscena });
   function vista(id, cerca = false) {
@@ -135,7 +141,15 @@ async function montar() {
     ver: (id, instante) => visor.ver(id ? vista(id) : { ...GENERAL, az: frente() }, instante),
     entrar: (id) => visor.ver(vista(id, true), false),
     datos() { vida.datos(ciudad, mundo.maquinas); visor.despertar(); },
+    anochecer(k, fecha) { cel.anochecer(k, fondo, fecha); vida.anochecer(k); visor.despertar(); },
     vida: vida.estado };
+}
+
+// Cada minuto: qué tan de noche es, y dónde van la luna y las estrellas
+function alCorriente() {
+  const f = ahora(), k = noche(f);
+  document.documentElement.classList.toggle("noche", k > .5);
+  escena?.anochecer(k, f);
 }
 
 function sinEscena() { escena = null; document.body.classList.add("sin-3d"); if (!edificio) desplegar(true); }
@@ -161,7 +175,8 @@ async function arrancar() {
     if (!nav.hidden) { desplegar(false); abrir.focus(); } else if (edificio) ir("");
   });
   const llegan = preguntar();
-  const abre = montar().then(e => { escena = e; }, (e) => { console.warn("Sin escena 3D:", e); sinEscena(); });
+  alCorriente(); setInterval(alCorriente, 60_000);
+  const abre = montar().then(e => { escena = e; alCorriente(); }, (e) => { console.warn("Sin escena 3D:", e); sinEscena(); });
   await Promise.all([llegan, abre]);
   actualizar();
   mostrar({ instante: true });
