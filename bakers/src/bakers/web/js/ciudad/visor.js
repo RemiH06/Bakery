@@ -35,7 +35,7 @@ export function crearVisor(lienzo, { cel, camara, reducido, tapa, actual, mover,
     mover(reloj, dt, quieto, camara.ahora);
     const cambio = camara.paso(dt, quieto);
     for (const p of cel.piezas.values()) { const va = p.sec && p.sec === encima && encima !== actual() ? .16 : 0; p.uToca.value += (va - p.uToca.value) * (quieto ? 1 : Math.min(1, dt * 12)); }
-    cel.cuadro(reloj, camara.ahora);
+    cel.cuadro(reloj, camara.ahora, actual());
     if (cambio) pendientes = QUIETO;
     // Con movimiento reducido se dibuja hasta que la imagen queda lisa y se detiene
     pedido = !quieto || pendientes-- > 0 ? requestAnimationFrame(vuelta) : 0;

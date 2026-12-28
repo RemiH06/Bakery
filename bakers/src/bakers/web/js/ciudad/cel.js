@@ -306,8 +306,8 @@ export function crearCel(lienzo, modelo, lugar = LUGAR) {
     fresca = true;
   }
 
-  // `vista`: hacia dónde ve la cámara (az, en grados) y a qué distancia está lo que mira (d)
-  function cuadro(t, vista) {
+  // `vista`: hacia dónde ve la cámara (az, en grados) y a qué distancia está lo que mira (d). `abierta`: la sección que se mira, siempre con detalle
+  function cuadro(t, vista, abierta) {
     alumbrar(vista.az); entintar.uniforms.uBruma.value.w = vista.d - lugar.bruma.antes;
     comunes.uT.value = t; camara.updateMatrixWorld(); camara.getWorldDirection(comunes.uMira.value).negate();
     if (ciudad) {  // de la pantalla al rayo de cada pixel, para el cielo
@@ -322,7 +322,7 @@ export function crearCel(lienzo, modelo, lugar = LUGAR) {
       const d = x.centro.distanceTo(camara.position) - x.radio;
       // La tierra y sus cámaras solo se ven desde su lado: del otro las tapa el disco
       if (x.pared) x.malla.visible = x.centro.x * camara.position.x + x.centro.y * camara.position.y > x.pared * Math.hypot(x.centro.x, x.centro.y) * Math.hypot(camara.position.x, camara.position.y);
-      x.malla.geometry = x.geometrias[+(d > lugar.lejania)]; x.malla.renderOrder = x.fijo ?? d;
+      x.malla.geometry = x.geometrias[+(d > lugar.lejania && !(x.sec && x.sec === abierta))]; x.malla.renderOrder = x.fijo ?? d;
     }
     entintar.uniforms.uPixel.value = 2 * Math.tan(camara.fov * Math.PI / 360) / h;
     render.setRenderTarget(g); render.clear(); render.render(quietas, camara); render.render(sueltas, camara);
