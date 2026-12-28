@@ -2,6 +2,7 @@
 // Cada sala exporta `leer(mundo)`, que dice qué hay en cada sección; la escena y la lista en texto salen de ahí mismo, así que no
 // pueden contar cosas distintas. Una sección: { id, nombre, que, animo, dice, medidas, procesos, texto, ligas, eco, aviso }. `eco`: junta lo
 // de otras secciones, que ya avisan solas. `aviso`: qué se dice de ella si urge y no es por un proceso.
+import { fecha } from "../../util.js";
 import { animo, peor, TEXTO, urgencia, vecinos } from "../estados.js";
 
 export const lado = (mundo, l) => mundo.maquinas.find(m => m.lado === l);  // "meseta" es Pixilate y "penon", la Pi
@@ -14,6 +15,27 @@ export function seccion(id, nombre, que, { animo: a, dice, medidas = [], proceso
   procesos = [...procesos].sort(deUrgencia); a ??= animoDe(procesos);
   return { id, nombre, que, animo: a, dice: dice ?? TEXTO[a], medidas, procesos, texto: texto.filter(Boolean), ligas, eco, aviso: aviso ?? TEXTO[a] };
 }
+
+// ---- las direcciones que sirve cada máquina (`PIDE` "enlaces"); de una que no contesta no se sabe nada
+export const enlaces = (mundo, cuales = () => true) => mundo.maquinas.filter(m => !m.muda).flatMap(m => m.enlaces?.enlaces ?? []).filter(cuales);
+export const responde = (x) => !x.estado || x.estado === "responde";
+export const MOTIVO = { responde: "Responde", "no responde": "No responde", falla: "Contesta con error" };
+export const nombreEnlace = (x) => { const u = new URL(x.url); return x.servicio || u.hostname.split(".")[0] + (u.port && `:${u.port}`); };
+// ---- lo que dice un despliegue: qué versión corre, cuál espera y desde cuándo
+export const corta = (v) => (v || "").slice(0, 7);
+export function versiones(s) {
+  const d = s?.despliegue ?? {};
+  return { texto: [d.etapa && `Va en la etapa «${d.etapa}».`, d.motivo],
+    medidas: [["Corre la versión", corta(d.desplegado) || "ninguna"], d.pendiente && ["Espera la versión", corta(d.pendiente)], d.modo && ["Se despliega", d.modo === "auto" ? "solo, si su CI pasa" : "con tu visto bueno"], d.cambio && ["Último cambio", fecha(d.cambio)]].filter(Boolean) };
+}
+// ---- qué día fue, en una palabra
+const DIAS = ["DOM", "LUN", "MAR", "MIÉ", "JUE", "VIE", "SÁB"];
+export function dia(iso, ahora) {
+  if (!iso) return "NUNCA";
+  const d = new Date(iso), h = new Date(ahora), pasan = Math.round((new Date(h.getFullYear(), h.getMonth(), h.getDate()) - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 864e5);
+  return pasan <= 0 ? "HOY" : pasan === 1 ? "AYER" : pasan < 7 ? DIAS[d.getDay()] : `${pasan} D`;
+}
+
 export const num = (n) => n.toLocaleString("es-MX");
 export const varios = (n, uno, mas) => `${num(n)} ${n === 1 ? uno : mas}`;
 export const pct = (x) => `${Math.round(x)} %`;

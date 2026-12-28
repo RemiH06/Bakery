@@ -18,7 +18,7 @@ const mira = (a, r, z = 0, giro = 0) => lugar(a, r, z, a + 180 + giro);  // de f
 const afuera = (a, r, z = 0, giro = 0) => lugar(a, r, z, a + giro);      // de espaldas al centro
 const en = (x, y, z) => mat().makeTranslation(x, y, z);
 const escala = (x, y = x, z = x) => mat().makeScale(x, y, z);
-const giraZ = (g) => mat().makeRotationAxis(Z, g), giraY = (g) => mat().makeRotationAxis(Y, g);
+const giraX = (g) => mat().makeRotationX(g), giraZ = (g) => mat().makeRotationAxis(Z, g), giraY = (g) => mat().makeRotationAxis(Y, g);
 const por = (...ms) => ms.reduce((a, b) => a.multiply(b), mat());
 const hacia = (x, y, z, donde) => mat().makeBasis(x, y, z).setPosition(donde), vec = (p) => new T.Vector3(...p);
 // De un punto a otro, para lo que mide un metro a lo largo de x
@@ -27,6 +27,19 @@ const tramo = (a, b) => { const p = vec(a), d = vec(b).sub(p), l = d.length(), x
 function canal(puntos) {
   const c = new T.CatmullRomCurve3(puntos.map(vec)), p = new T.Vector3(), d = new T.Vector3();
   return (u) => { c.getPointAt(u, p); c.getTangentAt(u, d); const x = Z.clone().cross(d).normalize(), arriba = d.clone().cross(x); return hacia(x, arriba.clone().negate(), d, p.addScaledVector(arriba, .05)); };
+}
+const punto = (m, x, y, z) => new T.Vector3(x, y, z).applyMatrix4(m).toArray();  // dónde queda un punto de una pieza ya puesta
+// Un cuerpo que se voltea para enseñar una de sus caras: `cara` es [hacia dónde ve, su arriba] en el cuerpo, y se la enseña a quien mira desde el ángulo `a`
+function volteo(m) {
+  const base = (n, u) => mat().makeBasis(u.clone().cross(n), u, n), va = new T.Quaternion(), meta = new T.Quaternion(), q = mat();
+  return {
+    a([n, u], a, alza = 6) {
+      const N = new T.Vector3(Math.sin(a * RAD), -Math.cos(a * RAD), Math.tan(alza * RAD)).normalize(), U = Z.clone().addScaledVector(N, -N.z).normalize();
+      meta.setFromRotationMatrix(base(N, U).multiply(base(vec(n).normalize(), vec(u).normalize()).transpose()));
+    },
+    // Dónde va, y si todavía se está volteando
+    paso(dt, quieto) { const anda = va.angleTo(meta) > .002 && !quieto; if (anda) va.slerp(meta, Math.min(1, dt * 2.6)); else va.copy(meta); return [por(m, q.makeRotationFromQuaternion(va)), anda]; },
+  };
 }
 // Un valor que alcanza al suyo poco a poco; `pinta(valor, anda)` solo cuando cambia
 function valor(pinta, prisa = 2.4) {
@@ -37,7 +50,7 @@ function valor(pinta, prisa = 2.4) {
     return va;
   } };
 }
-const LUGARES = { mira, afuera, en, escala, giraZ, giraY, por, tramo, canal, valor, TINTA, VINO, GIS, ORO, VERDE, ROJO, AMBAR, GRIS, FOCO };
+const LUGARES = { mira, afuera, en, escala, giraX, giraZ, giraY, por, tramo, canal, punto, volteo, valor, TINTA, VINO, GIS, ORO, VERDE, ROJO, AMBAR, GRIS, FOCO };
 
 function crearTaller(cel, A) {
   const letras = new Map(), moldes = new Set();
@@ -96,6 +109,18 @@ function crearTaller(cel, A) {
     };
   }
 
+  // Lo que ya está puesto en el modelo, por su grupo: para prenderlo, apagarlo o esconderlo
+  const fija = (grupo) => { const p = cel.piezas.get(grupo); if (!p) throw new Error(`Falta el grupo ${grupo}`); return envolver(p); };
+
+  // Un reloj de pared con la hora de verdad, la de aquí o la de otra zona; se mueve solo cuando cambia el minuto
+  function reloj(m, { sec = "", zona } = {}) {
+    const horas = pieza("hora", { sec }), minutos = pieza("minuto", { sec }), dice = new Intl.DateTimeFormat("en-GB", { hour: "numeric", minute: "numeric", timeZone: zona }); let puesto = NaN;
+    return { paso() {
+      const ya = Math.floor(Date.now() / 6e4); if (ya === puesto) return; puesto = ya;
+      const [h, min] = dice.format().split(":").map(Number); horas.poner(por(m, giraY((h % 12 + min / 60) * 30 * RAD))); minutos.poner(por(m, giraY(min * 6 * RAD)));
+    } };
+  }
+
   // La aguja de una carátula de radio `r`, de 0 a 1. `paso` la acerca a su valor y tiembla un poco, como con vapor de verdad
   function aguja(m, r, sec = "") {
     const a = pieza("aguja", { sec }); let va = 0, meta = 0, puesta = NaN;
@@ -109,7 +134,7 @@ function crearTaller(cel, A) {
     };
   }
   const apagar = (de) => { for (const p of cel.piezas.values()) p.uApaga.value = de(p.sec) ? .8 : 0; };  // las piezas de esas secciones
-  return { ...LUGARES, marcos, pieza, letrero, aguja, apagar };
+  return { ...LUGARES, marcos, pieza, fija, letrero, aguja, reloj, apagar };
 }
 
 // Lanza si no hay WebGL 2 o no llega el modelo: quien la llama deja la versión en texto
@@ -118,5 +143,5 @@ export async function montarSala(lienzo, id, sala, opciones) {
   const cel = crearCel(lienzo, modelo, { ...L, sinSombra: L.sinSombra && new RegExp(L.sinSombra) }), t = crearTaller(cel, A), vida = sala.crearVida(t, A), V = sala.vistas(A);
   const general = { tope: 1.02, ...A.vistas.general, ...V[""] };
   const visor = crearVisor(lienzo, { ...opciones, cel, camara: crearCamara(cel.camara, { adentro: L.camara }), mover: vida.mover });
-  return { ...visor, ver: (s, instante) => visor.ver({ ...(V[s] ?? general), ...vida.vista?.(s) }, instante), datos(d) { vida.datos(d); visor.despertar(); }, vida };
+  return { ...visor, ver: (s, instante) => visor.ver({ ...((s && V[s]) || general), ...vida.vista?.(s) }, instante), datos(d) { vida.datos(d); visor.despertar(); }, vida };
 }

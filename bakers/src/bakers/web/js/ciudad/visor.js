@@ -5,7 +5,7 @@ const ESCALAS = [.5, .6, .75, 1];    // cuánto de la resolución de salida se d
 const LENTO = 18.6, HOLGADO = 17.2;  // ms por cuadro: menos de 54 por segundo baja la escala; 58 o más deja probar la siguiente
 
 // `reducido`: la consulta de prefers-reduced-motion. `tapa()`: el rectángulo de la cédula, o null. `actual()`: lo que ya está abierto.
-// `mover(reloj, dt, quieto)`: lo que se anima. `tocar(sección)`: un toque sobre algo. `perder()`: el navegador quitó WebGL.
+// `mover(reloj, dt, quieto, vista)`: lo que se anima; `vista.az` es desde dónde se mira. `tocar(sección)`: un toque sobre algo. `perder()`: el navegador quitó WebGL.
 export function crearVisor(lienzo, { cel, camara, reducido, tapa, actual, mover, tocar, perder }) {
   let pedido = 0, antes = 0, reloj = 0, pendientes = 0, escala = 2, techo = ESCALAS.length - 1, tiempos = [], encima = "", mirando = false;
 
@@ -32,7 +32,7 @@ export function crearVisor(lienzo, { cel, camara, reducido, tapa, actual, mover,
     const dt = Math.min(.1, Math.max(0, (ms - antes) / 1000)), quieto = reducido.matches;
     vigilar(ms - antes); antes = ms;
     if (!quieto) reloj += dt;
-    mover(reloj, dt, quieto);
+    mover(reloj, dt, quieto, camara.ahora);
     const cambio = camara.paso(dt, quieto);
     for (const p of cel.piezas.values()) { const va = p.sec && p.sec === encima && encima !== actual() ? .16 : 0; p.uToca.value += (va - p.uToca.value) * (quieto ? 1 : Math.min(1, dt * 12)); }
     cel.cuadro(reloj, camara.ahora);

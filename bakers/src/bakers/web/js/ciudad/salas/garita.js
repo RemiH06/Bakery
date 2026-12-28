@@ -1,29 +1,27 @@
 // La Garita por dentro: una carta por proyecto que se sirve. Abajo y de negro, lo que solo se abre en la red privada; en los balcones y de
 // rojo, lo público. La que no responde está volteada. La ruleta es el DNS: las cartas que pasan y las que se van al bote. Arriba cuelga
 // una ficha por máquina de la red privada.
-import { animoDe, donde, num, pared, pct, seccion, servicios, varios } from "./comun.js";
+import { animoDe, donde, enlaces as enlacesDe, MOTIVO, nombreEnlace, num, pared, pct, responde, seccion, servicios, varios } from "./comun.js";
 
-const LUGARES = 12, MOTIVO = { responde: "Responde", "no responde": "No responde", falla: "Contesta con error" };
+const LUGARES = 12;
 
 // Un grupo por proyecto, repartidos en toda la vuelta y no amontonados de un lado
 function cartas(enlaces, alcance) {
   const grupos = new Map();
   for (const x of enlaces) if (x.alcance === alcance) { const k = x.proyecto || ""; grupos.set(k, [...(grupos.get(k) ?? []), x]); }
-  const todas = [...grupos].sort(([a], [b]) => (a === "") - (b === "") || a.localeCompare(b, "es")).map(([p, xs]) => ({ nombre: p || "otros", enlaces: xs, bien: xs.every(x => !x.estado || x.estado === "responde") }));
+  const todas = [...grupos].sort(([a], [b]) => (a === "") - (b === "") || a.localeCompare(b, "es")).map(([p, xs]) => ({ nombre: p || "otros", enlaces: xs, bien: xs.every(responde) }));
   const n = Math.min(todas.length, LUGARES);
   return { puestas: todas.slice(0, n).map((c, i) => ({ ...c, i: Math.floor(i * LUGARES / n) })), sobran: todas.slice(n).map(c => c.nombre) };
 }
 
-const quien = (x) => { const u = new URL(x.url); return x.servicio || u.hostname.split(".")[0] + (u.port && `:${u.port}`); };
-
 export const PIDE = ["red", "enlaces"], LISTA = "Puertas";
 export function leer(mundo) {
-  const vivas = mundo.maquinas.filter(m => !m.muda), enlaces = vivas.flatMap(m => m.enlaces?.enlaces ?? []), llego = vivas.some(m => m.enlaces);
+  const vivas = mundo.maquinas.filter(m => !m.muda), enlaces = enlacesDe(mundo), llego = vivas.some(m => m.enlaces);
   const negras = cartas(enlaces, "tailnet"), rojas = cartas(enlaces, "público"), dns = vivas.map(m => m.red?.dns).find(Boolean) ?? null, tapa = dns?.consultas ? dns.bloqueadas / dns.consultas : 0;
   const maquinas = [...new Map(vivas.flatMap(m => m.red?.maquinas ?? []).map(m => [m.nombre, m])).values()], prendidas = maquinas.filter(m => m.en_linea).length;
   const de = (...ps) => servicios(mundo, s => ps.includes(s.proceso || s.nombre)), adguard = de("adguardhome"), red = de("tailscaled", "ssh");
   const una = (tipo, que) => ({ nombre, enlaces: xs, bien, i }) => seccion(`${tipo}${i}`, nombre, que, { animo: bien ? "corre" : "fallo", dice: bien ? tipo === "puerta" ? "Privado" : "Público" : "No responde",
-    medidas: xs.map(x => [quien(x), MOTIVO[x.estado] ?? "Sin probar"]), ligas: xs.map(x => [x.url, quien(x)]), texto: [nombre === "otros" && "Falta anotar de qué proyecto son."] });
+    medidas: xs.map(x => [nombreEnlace(x), MOTIVO[x.estado] ?? "Sin probar"]), ligas: xs.map(x => [x.url, nombreEnlace(x)]), texto: [nombre === "otros" && "Falta anotar de qué proyecto son."] });
   const sobran = [...negras.sobran, ...rojas.sobran], caidas = [...negras.puestas, ...rojas.puestas].some(c => !c.bien);
   const secciones = [
     seccion("adguard", "La ruleta", "Las consultas de DNS de la casa: lo que pasa y lo que se bloquea", { procesos: adguard, animo: adguard.length ? animoDe(adguard) : "nadie", dice: dns ? `${pct(100 * tapa)} bloqueado` : "Sin dato",

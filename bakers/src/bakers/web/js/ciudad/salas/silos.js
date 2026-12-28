@@ -2,14 +2,9 @@
 // la de video y lo de la Pi; y cada carreta es un respaldo, con costales si terminó bien y el día en que se hizo.
 import { fecha } from "../../util.js";
 import { gb } from "../cedula.js";
-import { centro, donde, lado, pared, seccion, servicios, varios, viva } from "./comun.js";
+import { centro, dia, donde, lado, pared, seccion, servicios, varios, viva } from "./comun.js";
 
-const CAPAS = 5, DIAS = ["DOM", "LUN", "MAR", "MIÉ", "JUE", "VIE", "SÁB"];
-export function dia(iso, ahora) {
-  if (!iso) return "NUNCA";
-  const d = new Date(iso), h = new Date(ahora), pasan = Math.round((new Date(h.getFullYear(), h.getMonth(), h.getDate()) - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 864e5);
-  return pasan <= 0 ? "HOY" : pasan === 1 ? "AYER" : pasan < 7 ? DIAS[d.getDay()] : `${pasan} D`;
-}
+const CAPAS = 5;
 
 export const PIDE = [], LISTA = "Graneros";
 export function leer(mundo, ahora = Date.now()) {

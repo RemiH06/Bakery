@@ -1,16 +1,8 @@
 // La Estación por dentro: una locomotora por proyecto que se despliega. Descansa en su cochera; la que espera visto bueno está en la
 // tornamesa con la señal en rojo, y mientras se despliega la tornamesa da vueltas. El tablero dice la versión que corre cada una.
-import { fecha } from "../../util.js";
-import { centro, pared, seccion, servicios, varios } from "./comun.js";
+import { centro, corta, pared, seccion, servicios, varios, versiones } from "./comun.js";
 
 const COCHERAS = { linneo: "LinNeo", mapo: "Mapo", proun: "Proun", ryoko: "Ryoko", senku: "Senku", tabularium: "Tabularium" };
-const corta = (v) => (v || "").slice(0, 7);
-
-function versiones(s) {
-  const d = s.despliegue ?? {};
-  return { texto: [d.etapa && `Va en la etapa «${d.etapa}».`, d.motivo],
-    medidas: [["Corre la versión", corta(d.desplegado) || "ninguna"], d.pendiente && ["Espera la versión", corta(d.pendiente)], d.modo && ["Se despliega", d.modo === "auto" ? "solo, si su CI pasa" : "con tu visto bueno"], d.cambio && ["Último cambio", fecha(d.cambio)]].filter(Boolean) };
-}
 
 export const PIDE = [], ALIAS = { anden: "tablero", taller: "tablero" }, LISTA = "Vías";
 export function leer(mundo) {
@@ -37,14 +29,14 @@ export function vistas(A) {
 }
 
 export function crearVida(t, A) {
-  const { mira, por, en, escala, giraY, valor, marcos, ROJO, VERDE, GRIS } = t, IDS = Object.keys(COCHERAS), RAD = Math.PI / 180;
+  const { mira, por, en, escala, giraY, valor, marcos, ROJO, VERDE, GRIS } = t, IDS = Object.keys(COCHERAS);
   const locos = Object.fromEntries(IDS.map(k => [k, t.pieza(`loco ${k}`, { sec: k, sombra: true })])), puente = t.pieza("puente", { sec: "tornamesa", sombra: true }), humos = Array.from({ length: HUMOS }, () => t.pieza("humo").ver(false));
   const brazos = marcos("brazo senal"), luces = marcos("luz senal"), senales = Object.fromEntries(IDS.map((k, i) => { const brazo = t.pieza("brazo senal", { sec: k });
     return [k, { sube: valor((v, anda) => brazo.poner(por(brazos[i], giraY(.72 * v)), anda), 3), roja: t.pieza("luz senal", { sec: k, m: por(luces[i], en(0, 0, .26)) }), verde: t.pieza("luz senal", { sec: k, m: por(luces[i], en(0, 0, -.26)) }) }]; }));
   const renglones = marcos("tablero").flatMap(m => IDS.map((k, j) => [[-1.45, 1.75], [.35, 1.35], [1.75, 1.15]].map(([x, ancho]) => t.letrero(por(m, en(x, -.10, .62 - .36 * j)), { alto: .20, ancho, color: t.ORO, sec: "tablero" }))));
-  const relojes = marcos("reloj").map(m => [m, t.pieza("hora", { sec: "tablero" }), t.pieza("minuto", { sec: "tablero" })]);
+  const relojes = marcos("reloj").map(m => t.reloj(m, { sec: "tablero" }));
   // La tornamesa: `en` es la que tiene encima, `sale` qué tan adentro va (0 en su cochera, 1 sobre la mesa) y `giro` hacia dónde apunta
-  const mesa = { en: "", sale: 0, giro: A.cocheras.tabularium }; let quiere = "", saliendo = false, primera = true, puesto = "", minuto = -1;
+  const mesa = { en: "", sale: 0, giro: A.cocheras.tabularium }; let quiere = "", saliendo = false, primera = true, puesto = "";
   const llegar = (de, a, paso) => Math.abs(a - de) <= paso ? a : de + Math.sign(a - de) * paso, cerca = (a) => mesa.giro + ((a - mesa.giro + 540) % 360 + 360) % 360 - 180;
 
   function andar(dt, quieto) {
@@ -77,7 +69,7 @@ export function crearVida(t, A) {
       // El vapor de la que está en la mesa: poco mientras espera, mucho cuando sale
       const fuerza = !mesa.en || quieto ? 0 : saliendo || anda ? 1 : .45, r = CASA + (MESA - CASA) * mesa.sale;
       humos.forEach((h, i) => { h.ver(fuerza); if (!fuerza) return; const k = (reloj * (.16 + .12 * fuerza) + i / HUMOS) % 1; h.poner(por(mira(mesa.giro, r, .02), en(.5 * k * Math.sin(i * 2.4), -2.95 + k * 1.1, 3.9 + k * 3.6), escala((.25 + 1.25 * k) * fuerza * Math.min(1, k * 8) * Math.min(1, (1 - k) * 3))), true); });
-      const f = new Date(), m = f.getMinutes(); if (m !== minuto) { minuto = m; for (const [x, a, b] of relojes) { a.poner(por(x, giraY((f.getHours() % 12 + m / 60) * 30 * RAD))); b.poner(por(x, giraY(m * 6 * RAD))); } }
+      for (const r of relojes) r.paso();
     },
     estado: () => ({ mesa: mesa.en, sale: +mesa.sale.toFixed(2), giro: Math.round(mesa.giro) }),
   };
