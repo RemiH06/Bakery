@@ -1,7 +1,7 @@
 // Una sala de Bakerland por dentro: ?e=<edificio>&s=<sección>. Todas usan esta página; lo de cada una vive en `salas/<edificio>.js`:
 // `leer(mundo)` dice qué hay, `crearVida` lo mueve en la escena y `vistas` dice desde dónde se mira. Sin escena queda la lista.
 import { el, enlace, hora, poner } from "../util.js";
-import { EDIFICIOS } from "./estados.js";
+import { EDIFICIOS, urgencia } from "./estados.js";
 import { fila, medidor, quien } from "./cedula.js";
 import { crearMundo } from "./mundo.js";
 
@@ -20,7 +20,7 @@ const boton = (s) => { const ps = urgentes(s), mas = ps.length - 2; return el("b
 // ---------------------------------------------------------------- lo que se lee
 
 function pintarResumen(mundo) {
-  const urgen = dicho.secciones.filter(s => URGE.includes(s.animo) && !s.eco), mudas = mundo.maquinas.filter(m => m.muda), firma = JSON.stringify([dicho.frase, urgen.map(s => [s.id, s.animo, urgentes(s).map(quien)]), mudas.map(m => m.nombre)]);
+  const urgen = dicho.secciones.filter(s => URGE.includes(s.animo) && !s.eco).sort((a, b) => urgencia(a.animo) - urgencia(b.animo)), mudas = mundo.maquinas.filter(m => m.muda), firma = JSON.stringify([dicho.frase, urgen.map(s => [s.id, s.animo, urgentes(s).map(quien)]), mudas.map(m => m.nombre)]);
   if (firma === resumido) return;  // el lector de pantalla solo oye los cambios
   resumido = firma;
   poner(resumen, mudas.map(m => el("p", { "data-animo": "fallo" }, el("strong", {}, `${m.nombre} no contesta`), m.visto ? `, último dato: ${hora(m.visto)}` : "")),
