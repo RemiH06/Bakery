@@ -84,7 +84,7 @@ function crearTaller(cel, A) {
     const vestir = () => { if (!p) return; p.uVentana.value.set(...tinta); p.malla.visible = visible && W > 0; };
     return {
       decir(texto) {
-        texto = String(texto ?? "").toUpperCase().replace(/_/g, "-").replace(/,/g, "."); if (texto === dicho) return this;
+        texto = String(texto ?? "").toUpperCase().replace(/_/g, "-"); if (!letras.has(",")) texto = texto.replace(/,/g, "."); if (texto === dicho) return this;
         dicho = texto;
         const V = [], N = [], I = []; let x = 0;
         for (const ch of texto) {

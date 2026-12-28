@@ -29,6 +29,18 @@ def _liga(proyecto, alcance, puerto, estado="responde", servicio="", sitio="una-
     return {"url": f"https://{sitio}.example:{puerto}", "proyecto": proyecto, "alcance": alcance, "servicio": servicio, "puerto": puerto, "estado": estado}
 
 
+def _ruta(nombre, origen, precio, rango, salida, regreso=None):
+    return {"nombre": nombre, "origen": origen, "ida": regreso is None, "precio": precio, "salida": salida, "regreso": regreso, "rango": rango, "visto": _hace(hours=2)}
+
+
+def _cuenta(antes=0, **datos):
+    return {"hora": (AHORA - timedelta(hours=antes)).astimezone().isoformat(), **datos}
+
+
+def _tema(tema, dia, tres_dias, horas):
+    return {"tema": tema, "dia": dia, "tres_dias": tres_dias, "ultimo": _hace(hours=horas)}
+
+
 PIX = {"nombre": "pixilate", "lado": "meseta", "muda": False,
        "recursos": {"cpu": 25, "nucleos": 16, "ram_total_gb": 48, "ram_libre_gb": 12,
                     "gpu": {"nombre": "Una tarjeta", "uso": 80, "temperatura": 61, "vram_usada_gb": 9, "vram_total_gb": 12},
@@ -40,12 +52,19 @@ PIX = {"nombre": "pixilate", "lado": "meseta", "muda": False,
            _s("mapo", "respaldo", "falló", "cada 1 d · terminó con código 1", desde=_hace(hours=2)), _s("ryoko", "respaldo", "bien", "cada 1 d · terminó bien", desde=_hace(days=1)),
            _s("bakery", "bakers", "activo")],
        "enlaces": {"enlaces": [_liga("mapo", "tailnet", 1), _liga("mapo", "público", 2), _liga("proun", "público", 3, "no responde"), _liga(None, "tailnet", 4), _liga("bakery", "tailnet", 5, servicio="panel")]},
-       "red": {"dns": None, "maquinas": []}}
+       "red": {"dns": None, "maquinas": []},
+       "cuentas": {"cuentas": {"proun": _cuenta(fondos=12, ultimo=_hace(days=1)), "ryoko": _cuenta(rutas=[
+           _ruta("Aquí → Allá", "AQI,OTR", 27620, [21000, 35000], "2027-08-05", "2027-08-27"), _ruta("Allá → Aquí", "/m/123", 974, [1050, 1850], "2027-04-30", "2027-05-03"),
+           _ruta("Allá → Lejos", "/m/123", 5000, [1000, 2000], "2027-07-31")])}}}
 PI = {"nombre": "frambuesa-yi", "lado": "penon", "muda": False,
       "recursos": {"cpu": 5, "nucleos": 4, "temperatura": 50, "ram_total_gb": 8, "ram_libre_gb": 6, "disco": {"total_gb": 120, "libre_gb": 3}},
       "servicios": [_s("linneo", "respaldo", "atrasado", "cada 7 d · hace 9 d", desde=_hace(days=9)), _s("spidernet", "adguardhome", "activo"), _s("bakery", "ssh", "activo")],
       "enlaces": {"enlaces": []},
-      "red": {"dns": {"consultas": 1000, "bloqueadas": 250, "dias": 1}, "maquinas": [{"nombre": "pixilate", "en_linea": True}, {"nombre": "telefono", "en_linea": False}]}}
+      "red": {"dns": {"consultas": 1000, "bloqueadas": 250, "dias": 1}, "maquinas": [{"nombre": "pixilate", "en_linea": True}, {"nombre": "telefono", "en_linea": False}]},
+      "cuentas": {"cuentas": {"avisos": _cuenta(temas=[_tema("mapo", 1, 4, 3), _tema("uno-nuevo", 0, 2, 40), _tema("otro", 1, 1, 5)])}}}
+USO = {"clientes": [{"nombre": "senku"}, {"nombre": "otro"}],
+       "uso": {"otro": {"hoy": {"peticiones": 9, "rechazos": {}, "ultima": None}, "semana": {"peticiones": 9, "rechazos": {}, "ultima": None}},
+               "senku": {"hoy": {"peticiones": 1204, "rechazos": {}, "ultima": _hace(hours=1)}, "semana": {"peticiones": 2000, "rechazos": {"cuota": 2, "doll": 1}, "ultima": _hace(hours=1)}}}}
 ESTADO = {"marcha": "alta", "cargados": ["bonsai", "uno-nuevo"], "resumen": {"conteo": {"pendiente": 3, "bajado": 2, "analizado": 40}}}
 
 
@@ -58,9 +77,11 @@ def dicho():
     """Todas las salas en cada caso, en un solo arranque de node: en Aerilate cada uno tarda unos 5 s."""
     if not shutil.which("node"):
         pytest.skip("sin node")
-    casos = {"todo": {"maquinas": [PIX, PI], "estado": ESTADO}, "sin pi": {"maquinas": [PIX, {**PI, "muda": True}], "estado": ESTADO},
-             "sin pixilate": {"maquinas": [{**PIX, "muda": True}, PI], "estado": None}, "nada": {"maquinas": []},
-             "sin medir": {"maquinas": [_sin(PIX, "enlaces", "red") | {"recursos": _sin(PIX["recursos"], "gpu") | {"disco": _sin(PIX["recursos"]["disco"], "carpetas")}}, _sin(PI, "enlaces", "red")], "estado": ESTADO},
+    casos = {"todo": {"maquinas": [PIX, PI], "estado": ESTADO, "uso": USO}, "sin pi": {"maquinas": [PIX, {**PI, "muda": True}], "estado": ESTADO},
+             "sin pixilate": {"maquinas": [{**PIX, "muda": True}, PI], "estado": None, "uso": None}, "nada": {"maquinas": []},
+             "sin medir": {"maquinas": [_sin(PIX, "enlaces", "red", "cuentas") | {"recursos": _sin(PIX["recursos"], "gpu") | {"disco": _sin(PIX["recursos"]["disco"], "carpetas")}}, _sin(PI, "enlaces", "red", "cuentas")], "estado": ESTADO},
+             "en cero": {"maquinas": [{**PIX, "cuentas": {"cuentas": {"proun": _cuenta(48, fondos=0, ultimo=None), "ryoko": _cuenta(48, rutas=[])}}},
+                                      {**PI, "cuentas": {"cuentas": {"avisos": _cuenta(48, temas=[])}}}], "uso": {"clientes": USO["clientes"], "uso": {}}},
              "de fuera": {"maquinas": [{**PIX, "enlaces": {"enlaces": [_liga("mapo", "público", 443, sitio="mapo"), _liga("uno-nuevo", "público", 443, sitio="uno"), _liga("uno-nuevo", "público", 8443, "falla", "api", "uno"),
                                                                       _liga(None, "público", 443, sitio="suelto"), _liga(None, "tailnet", 7), _liga("senku", "público", 443, "no responde", sitio="senku")]}}, PI], "estado": ESTADO},
              "de más": {"maquinas": [{**PIX, "servicios": [_s(f"proyecto-{i}", "despliegue", "bien") for i in range(12)], "enlaces": {"enlaces": [_liga(None, "público", 443, sitio=f"sitio-{i}") for i in range(11)]}}]},
@@ -151,6 +172,17 @@ def test_correos_una_bandera_por_proyecto_que_pide_algo(dicho):
     assert (muda["dice"], muda["animo"], muda["aviso"]) == ("1 pendiente", "fallo", "Sin respuesta")
 
 
+def test_correos_las_cartas_son_los_avisos_de_cada_tema(dicho):
+    c = dicho["correos"]
+    assert [x["avisos"] for x in c["todo"]["casillas"]] == [0, 4, 0, 0, 0, 0, 0, 3]  # un tema sin casillero va a «Lo demás»
+    assert _de(c["todo"], "casillero1")["medidas"][:2] == [["Avisos en 24 horas", "1"], ["En tres días", "4"]]
+    demas = _de(c["todo"], "casillero7")["medidas"]
+    assert demas[2][1].startswith("26/12/26") and demas[3:] == [["uno-nuevo", "2 avisos"], ["otro", "1 aviso"]]  # el más reciente, no el primero
+    assert _de(c["todo"], "ranura")["medidas"][:2] == [["Avisos en 24 horas", "2"], ["En tres días", "7"]]
+    assert {x["avisos"] for x in c["en cero"]["casillas"]} == {0} and {x["avisos"] for x in c["sin pi"]["casillas"]} == {None}  # cero no es lo mismo que no saber
+    assert "no se ha vuelto a hacer" in " ".join(_de(c["en cero"], "ranura")["texto"])
+
+
 def test_mapo_una_capa_por_cosa(dicho):
     m = dicho["mapo"]
     assert m["todo"]["animos"] == ["fallo", "corre", "quieto"]  # respaldo, sitio y versión
@@ -165,6 +197,26 @@ def test_proun_y_senku_su_sitio_y_su_version(dicho):
     assert _de(p["de fuera"], "disco")["dice"] == "Sin dirección"  # se probó y no hay: no es lo mismo que no saber
     assert (s["todo"]["animo"], _de(s["todo"], "poliedro")["dice"]) == ("nadie", "Ni idea")
     assert (s["de fuera"]["animo"], _de(s["de fuera"], "poliedro")["dice"]) == ("fallo", "No")
+
+
+def test_proun_cuenta_sus_fondos_y_senku_sus_preguntas(dicho):
+    p, s = dicho["proun"], dicho["senku"]
+    assert (p["todo"]["fondos"], _de(p["todo"], "fondos")["dice"]) == (12, "12 fondos")
+    assert (p["en cero"]["fondos"], _de(p["en cero"], "fondos")["dice"]) == (0, "Ninguno todavía")
+    assert (p["sin medir"]["fondos"], _de(p["sin medir"], "fondos")["animo"]) == (None, "nadie")
+    assert _de(s["todo"], "pizarron")["dice"] == "1,204 preguntas hoy"
+    assert (s["todo"]["preguntas"]["semana"], s["todo"]["preguntas"]["rechazos"]) == (2000, 3)
+    assert (s["en cero"]["preguntas"]["hoy"], _de(s["en cero"], "pizarron")["dice"]) == (0, "Ninguna hoy")  # es cliente, pero nadie le ha preguntado
+    assert s["sin medir"]["preguntas"] is None and "Wicker no contesta." in _de(s["sin pixilate"], "pizarron")["texto"]
+
+
+def test_ryoko_las_rutas_y_su_mejor_precio(dicho):
+    r = dicho["ryoko"]
+    assert r["todo"]["rutas"] == {"redondos": [["AQI-Allá", "5-27 AGO", "$27,620", False], ["Allá-AQI", "30 ABR-3 MAY", "$974", True]],
+                                  "sencillos": [["Allá-Lejos", "31 JUL IDA", "$5,000", False]]}  # la clave del aeropuerto, si alguna ruta sale de ahí
+    assert _de(r["todo"], "redondos")["medidas"][1] == ["Allá → Aquí, 30 abr-3 may", "$974, barato"]
+    assert _de(r["todo"], "sencillos")["medidas"] == [["Allá → Lejos, 31 jul ida", "$5,000, caro"]]
+    assert _de(r["en cero"], "redondos")["dice"] == "Ninguna ruta" and r["sin medir"]["rutas"] is None
 
 
 def test_ryoko_el_tablero_junta_lo_suyo(dicho):
@@ -197,6 +249,7 @@ def test_el_modelo_trae_lo_que_la_sala_mueve(dicho, sala):
     moldes = {m["k"].removeprefix("bicho ") for m in cab["mallas"] if m["k"].startswith("bicho ")}
     pide = set(re.findall(r'pieza\("([^"]+)"', js)) | ({"aguja"} if ".aguja(" in js else set()) | ({"hora", "minuto"} if "t.reloj(" in js else set())
     assert pide <= moldes
+    assert all(any(re.fullmatch(re.sub(r"\$\{.*?\}", r".+", g), k) for k in moldes) for g in re.findall(r"pieza\(`([^`]+)`", js))
     assert set(re.findall(r'marcos\("([^"]+)"\)', js)) <= set(cab["archivo"].get("marcos", {}))
     grupos = {m["k"] for m in cab["mallas"]}
     assert set(re.findall(r'fija\("([^"]+)"\)', js)) <= grupos

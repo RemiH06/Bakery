@@ -119,13 +119,15 @@ La tarea `analizar` necesita `BAKERS_URL` (`http://127.0.0.1:8090`) y `BAKERS_AP
   - **Caldera:** la lumbre y los manómetros son la GPU; los pistones, los núcleos del procesador; los tinacos, la memoria; la caldera chica, la Pi.
   - **Silos:** el de vidrio es el disco, con una capa de maíz por carpeta (`[carpetas]` en `agente.toml`); las carretas son los respaldos, con su día.
   - **Garita:** una carta por proyecto que se sirve, negra si es privada y roja si es pública, volteada si no responde. La ruleta es el DNS de AdGuard y las fichas colgadas, las máquinas del tailnet.
-  - **Correos:** un casillero por proyecto. Si algo suyo pide atención, levanta su bandera y le llega una cápsula por el tubo; la campana suena mientras quede algo. Las cartas bajan mientras corre ntfy: no cuentan avisos.
+  - **Correos:** un casillero por proyecto. Si algo suyo pide atención, levanta su bandera y le llega una cápsula por el tubo; la campana suena mientras quede algo. Las cartas bajan mientras corre ntfy; las de cada mostrador son los avisos de ese proyecto en tres días, con su número.
   - **Mapo:** tres capas cuelgan sobre la mesa: la versión que corre, el sitio y el respaldo. La que falla se ladea y baja; la que espera se mece.
-  - **Proun:** la prensa lleva impresa la versión y baja mientras se despliega otra. El disco gira mientras el sitio responde; si no, se vence y la cuña se sale.
-  - **Ryoko:** el tablero de salidas junta sus procesos. La torre de control es el despliegue, el equipaje da vueltas si el respaldo está al día y los aviones vuelan si su revisión de salud sale bien.
-  - **Senku:** un dado de veinte caras contesta si está bien, con la palabra que toca según su estado, y se la enseña a quien mira. En la ventanilla está la versión.
+  - **Proun:** la prensa lleva impresa la versión y baja mientras se despliega otra. El disco gira mientras el sitio responde; si no, se vence y la cuña se sale. En el tendedero cuelga una hoja por cada fondo guardado, hasta cinco: cuentan los fondos, no los enseñan.
+  - **Ryoko:** el tablero de salidas junta sus procesos. La torre de control es el despliegue, el equipaje da vueltas si el respaldo está al día y los aviones vuelan si su revisión de salud sale bien. Las otras tres caras del tablero traen el mejor precio de cada ruta que vigila, en dorado si cuesta menos de lo usual; el viaje redondo y el de solo ida van aparte.
+  - **Senku:** un dado de veinte caras contesta si está bien, con la palabra que toca según su estado, y se la enseña a quien mira. En la ventanilla está la versión y en el pizarrón, cuántas veces le han preguntado hoy y en siete días (lo anota Wicker).
   - **La Central:** un tablero de conmutador por proyecto sin edificio, con pulsos de luz por su cable mientras todo le salga bien.
   - **Túnel:** una boca por dirección pública, tapiada si no responde. El tren entra por una y sale por otra, siempre de las que responden.
+
+  Los avisos, los fondos y las rutas solo se saben por dentro de cada servicio: los cuenta [`cuentas.py`](../remote/debian/cuentas.py) y el agente los da en `/api/cuentas` (ver [`remote/`](../remote/README.md#cuentas-para-bakerland)). Si una cuenta tiene más de una hora, la sala lo dice.
 
   El dibujo es de [`cel.js`](src/bakers/web/js/ciudad/cel.js), sobre Three.js: color plano, sombra de un corte y línea de tinta en vivo, con la resolución ajustada a lo que aguante la gráfica (55 a 60 cuadros por segundo a 1920x1080 en una Intel UHD). Los modelos (`web/modelos/*.bin`, de 0.2 a 2.4 MB) salen de Blender y se arman fuera del repo; [`modelo.js`](src/bakers/web/js/ciudad/modelo.js) explica el formato. Con `prefers-reduced-motion` nada se mueve solo, y sin WebGL 2 queda la lista con los mismos datos.
 

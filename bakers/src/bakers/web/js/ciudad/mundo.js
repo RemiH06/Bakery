@@ -2,15 +2,15 @@
 import { api, listaMaquinas } from "../util.js";
 
 const CADA = 8000;       // ms entre consultas: un servicio que se cae no deja latido, así que /api/eventos no lo avisa
-const DESPACIO = { red: [30000, 8000], enlaces: [60000, 14000] };  // lo que cambia poco o tarda: cada cuánto y cuánto se le espera
+const DESPACIO = { red: [30000, 8000], enlaces: [60000, 14000], cuentas: [60000, 8000] };  // lo que cambia poco o tarda: cada cuánto y cuánto se le espera
 const ESPERA = 8000;     // lo que se espera a una máquina, igual que en la hoja «Máquinas»
 const INTENTOS = 2;      // fallas seguidas antes de darla por muda: una sola puede ser la red
 
-// `pide`: qué más hace falta, "estado" (los modelos y la cola, del panel), "red" o "enlaces" (de cada máquina). `cambio(mundo)`: llegó algo.
-// En `mundo.estado`, `m.red` y `m.enlaces`, null es que no contestó y undefined que todavía no se sabe
+// `pide`: qué más hace falta, "estado" (los modelos y la cola) o "uso" (quién le pregunta a los modelos), del panel, y "red", "enlaces" o
+// "cuentas", de cada máquina. `cambio(mundo)`: llegó algo. En `mundo.estado`, `mundo.uso`, `m.red`, `m.enlaces` y `m.cuentas`, null es que no contestó y undefined que todavía no se sabe
+const DEL_PANEL = { estado: ["/api/estado?breve=1", CADA], uso: ["/api/wicker/uso", 60000] };  // de dónde sale y cada cuánto
 export function crearMundo({ pide = [], cambio }) {
-  const mundo = { maquinas: [], panel: "", estado: undefined, falla: "" };
-  let relojEstado = 0;
+  const mundo = { maquinas: [], panel: "", estado: undefined, uso: undefined, falla: "" }, relojes = {};
 
   async function consultar(m) {
     clearTimeout(m.reloj);
@@ -35,13 +35,15 @@ export function crearMundo({ pide = [], cambio }) {
     cambio(mundo);
   }
 
-  async function traerEstado() {
-    clearTimeout(relojEstado);
+  async function traerDelPanel(que) {
+    clearTimeout(relojes[que]);
     if (document.hidden) return;
-    try { mundo.estado = await api("/api/estado?breve=1", null, AbortSignal.timeout(ESPERA)); } catch { mundo.estado = null; }
+    const [ruta, cada] = DEL_PANEL[que];
+    try { mundo[que] = await api(ruta, null, AbortSignal.timeout(ESPERA)); } catch { mundo[que] = null; }
     cambio(mundo);
-    clearTimeout(relojEstado); relojEstado = setTimeout(traerEstado, CADA);
+    clearTimeout(relojes[que]); relojes[que] = setTimeout(traerDelPanel, cada, que);
   }
+  const delPanel = () => pide.filter(que => DEL_PANEL[que]).map(traerDelPanel);
 
   function escuchar() {
     for (const m of mundo.maquinas) {
@@ -61,9 +63,9 @@ export function crearMundo({ pide = [], cambio }) {
       const todas = [{ nombre: d.local, url: "" }, ...Object.entries(d.agentes).map(([nombre, url]) => ({ nombre, url }))];
       mundo.maquinas = todas.map(m => ({ ...m, lado: /^frambuesa/.test(m.nombre) ? "penon" : "meseta", servicios: [], pedido: {}, fallas: 0, muda: false }));
     } catch (e) { mundo.falla = `Sin lista de máquinas: ${e.message}`; return; }
-    document.addEventListener("visibilitychange", () => { escuchar(); mundo.maquinas.forEach(consultar); if (pide.includes("estado")) traerEstado(); });
+    document.addEventListener("visibilitychange", () => { escuchar(); mundo.maquinas.forEach(consultar); delPanel(); });
     escuchar();
-    await Promise.race([Promise.all([...mundo.maquinas.map(consultar), pide.includes("estado") && traerEstado()]), new Promise(r => setTimeout(r, 2500))]);
+    await Promise.race([Promise.all([...mundo.maquinas.map(consultar), ...delPanel()]), new Promise(r => setTimeout(r, 2500))]);
   }
   // Lo que se le dice a quien mira cuando no hay datos
   const aviso = () => mundo.falla || (mundo.maquinas.length && mundo.maquinas.every(m => m.muda) ? "Ninguna máquina contesta: puede ser la conexión de este dispositivo." : "");

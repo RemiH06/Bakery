@@ -2,7 +2,7 @@
 // Cada sala exporta `leer(mundo)`, que dice qué hay en cada sección; la escena y la lista en texto salen de ahí mismo, así que no
 // pueden contar cosas distintas. Una sección: { id, nombre, que, animo, dice, medidas, procesos, texto, ligas, eco, aviso }. `eco`: junta lo
 // de otras secciones, que ya avisan solas. `aviso`: qué se dice de ella si urge y no es por un proceso.
-import { fecha } from "../../util.js";
+import { fecha, hora } from "../../util.js";
 import { animo, peor, TEXTO, urgencia, vecinos } from "../estados.js";
 
 export const lado = (mundo, l) => mundo.maquinas.find(m => m.lado === l);  // "meseta" es Pixilate y "penon", la Pi
@@ -21,6 +21,11 @@ export const enlaces = (mundo, cuales = () => true) => mundo.maquinas.filter(m =
 export const responde = (x) => !x.estado || x.estado === "responde";
 export const MOTIVO = { responde: "Responde", "no responde": "No responde", falla: "Contesta con error" };
 export const nombreEnlace = (x) => { const u = new URL(x.url); return x.servicio || u.hostname.split(".")[0] + (u.port && `:${u.port}`); };
+// ---- lo que `remote/debian/cuentas.py` cuenta por dentro de un servicio (`PIDE` "cuentas"); undefined si nadie lo ha contado
+export function cuenta(mundo, cual, ahora) {
+  const c = mundo.maquinas.find(m => !m.muda && m.cuentas?.cuentas?.[cual])?.cuentas.cuentas[cual];
+  return c && { ...c, vieja: ahora - Date.parse(c.hora) > 36e5 && `Es la cuenta del ${hora(c.hora)}: no se ha vuelto a hacer.` };
+}
 // ---- lo que dice un despliegue: qué versión corre, cuál espera y desde cuándo
 export const corta = (v) => (v || "").slice(0, 7);
 export function versiones(s) {
