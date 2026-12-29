@@ -2,6 +2,7 @@
 import { api, listaMaquinas } from "../util.js";
 
 const CADA = 8000;       // ms entre consultas: un servicio que se cae no deja latido, así que /api/eventos no lo avisa
+const AL_FONDO = 60000;  // lo mismo con la pestaña escondida y el sonido prendido
 const DESPACIO = { red: [30000, 8000], enlaces: [60000, 14000], cuentas: [60000, 8000] };  // lo que cambia poco o tarda: cada cuánto y cuánto se le espera
 const ESPERA = 8000;     // lo que se espera a una máquina, igual que en la hoja «Máquinas»
 const INTENTOS = 2;      // fallas seguidas antes de darla por muda: una sola puede ser la red
@@ -9,12 +10,14 @@ const INTENTOS = 2;      // fallas seguidas antes de darla por muda: una sola pu
 // `pide`: qué más hace falta, "estado" (los modelos y la cola) o "uso" (quién le pregunta a los modelos), del panel, y "red", "enlaces" o
 // "cuentas", de cada máquina. `cambio(mundo)`: llegó algo. En `mundo.estado`, `mundo.uso`, `m.red`, `m.enlaces` y `m.cuentas`, null es que no contestó y undefined que todavía no se sabe
 const DEL_PANEL = { estado: ["/api/estado?breve=1", CADA], uso: ["/api/wicker/uso", 60000] };  // de dónde sale y cada cuánto
-export function crearMundo({ pide = [], cambio }) {
+// `atento`: con la pestaña escondida no se pregunta nada, salvo que diga que sí (la ciudad con el sonido prendido: un aviso se oye desde otra pestaña)
+export function crearMundo({ pide = [], cambio, atento = () => false }) {
+  const duerme = () => document.hidden && !atento();
   const mundo = { maquinas: [], panel: "", estado: undefined, uso: undefined, falla: "" }, relojes = {};
 
   async function consultar(m) {
     clearTimeout(m.reloj);
-    if (document.hidden || m.pidiendo) return;
+    if (duerme() || m.pidiendo) return;
     m.pidiendo = true;
     try {
       const d = await api(`${m.url}/api/maquina`, null, AbortSignal.timeout(ESPERA));
@@ -24,7 +27,7 @@ export function crearMundo({ pide = [], cambio }) {
     if (!m.muda) for (const que of pide) if (DESPACIO[que]) traer(m, que);
     cambio(mundo);
     clearTimeout(m.reloj);
-    if (!document.hidden) m.reloj = setTimeout(consultar, m.fallas === 1 ? 1000 : CADA, m);
+    if (!duerme()) m.reloj = setTimeout(consultar, m.fallas === 1 ? 1000 : document.hidden ? AL_FONDO : CADA, m);
   }
 
   async function traer(m, que) {
@@ -48,7 +51,7 @@ export function crearMundo({ pide = [], cambio }) {
   function escuchar() {
     for (const m of mundo.maquinas) {
       m.fuente?.close(); m.fuente = null;
-      if (document.hidden) continue;
+      if (duerme()) continue;
       m.fuente = new EventSource(`${m.url}/api/eventos`);
       m.fuente.addEventListener("cambio", () => consultar(m));
     }

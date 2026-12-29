@@ -5,6 +5,7 @@ import { EDIFICIOS, pendientes, repartir, TEXTO, urgencia } from "./estados.js";
 import { fila, medidor, nombreDe } from "./cedula.js";
 import { crearMundo } from "./mundo.js";
 import { noche } from "./cielo.js";
+import { crearSonido } from "./sonido.js";
 
 const GENERAL = { r: 0, z: 1.6, el: 19, d: 70, angosta: 104, tope: 1.22 };
 const LUGAR = {
@@ -19,9 +20,10 @@ const LUGAR = {
 const $ = (id) => document.getElementById(id);
 const lienzo = $("escena"), cedula = $("cedula"), nav = $("edificios"), abrir = $("abrir"), aviso = $("aviso"), resumen = $("resumen");
 const reducido = matchMedia("(prefers-reduced-motion: reduce)");
-const { mundo, arrancar: preguntar, aviso: sinDatos } = crearMundo({ cambio: actualizar }), CON_DUENO = ["estacion", "reloj", "central", "tunel", "silos"];  // donde se juntan procesos de varios proyectos
+const { mundo, arrancar: preguntar, aviso: sinDatos } = crearMundo({ cambio: actualizar, atento: () => sonido.prendido }), CON_DUENO = ["estacion", "reloj", "central", "tunel", "silos"];  // donde se juntan procesos de varios proyectos
 // ?h=22 enseña la ciudad a esa hora, sin esperar a que anochezca
 const HORA = new URLSearchParams(location.search).get("h"), ahora = () => { const f = new Date(); if (HORA > "" && HORA >= 0 && HORA < 24) f.setHours(Math.floor(HORA), HORA % 1 * 60); return f; };
+const sonido = crearSonido({ boton: $("sonido"), letrero: $("oido"), lado: (id) => escena?.lado(id) ?? 0, ir });
 let ciudad = repartir([]), edificio = "", escena = null, pintado = "", resumido = "", listado = "";
 
 // ---------------------------------------------------------------- lo que se lee
@@ -89,7 +91,7 @@ function entrar(ev) {
   if (!escena || reducido.matches || ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.button) return;
   ev.preventDefault();
   const url = ev.currentTarget.href;
-  escena.entrar(edificio);
+  escena.entrar(edificio); sonido.irse(true);
   document.body.classList.add("entrando");
   setTimeout(() => { location.href = url; }, 1050);
 }
@@ -142,6 +144,12 @@ async function montar() {
     entrar: (id) => visor.ver(vista(id, true), false),
     datos() { vida.datos(ciudad, mundo.maquinas); visor.despertar(); },
     anochecer(k, fecha) { cel.anochecer(k, fondo, fecha); vida.anochecer(k); visor.despertar(); },
+    // En qué parte de la pantalla queda un edificio, de -1 (la orilla izquierda) a 1; el que no se ve suena desde la orilla más cercana
+    lado(id) {
+      const [x, y, z] = plazas[id] ?? tunel, m = cel.camara.matrixWorldInverse.elements, P = cel.camara.projectionMatrix.elements;
+      const de = m[0] * x + m[4] * y + m[8] * z + m[12], hacia = -(m[2] * x + m[6] * y + m[10] * z + m[14]);
+      return hacia > 0 ? Math.max(-1, Math.min(1, P[0] * de / hacia - P[8])) : Math.sign(de);
+    },
     vida: vida.estado };
 }
 
@@ -149,7 +157,7 @@ async function montar() {
 function alCorriente() {
   const f = ahora(), k = noche(f);
   document.documentElement.classList.toggle("noche", k > .5);
-  escena?.anochecer(k, f);
+  escena?.anochecer(k, f); sonido.anochecer(k);
 }
 
 function sinEscena() { escena = null; document.body.classList.add("sin-3d"); if (!edificio) desplegar(true); }
@@ -159,7 +167,7 @@ function sinEscena() { escena = null; document.body.classList.add("sin-3d"); if 
 function actualizar() {
   ciudad = repartir(mundo.maquinas);
   pintarResumen(); pintarNav(); pintarCedula();
-  escena?.datos();
+  escena?.datos(); sonido.datos(mundo.maquinas, ciudad);
   if (!document.body.classList.contains("cargando")) aviso.textContent = sinDatos();
 }
 
@@ -167,7 +175,7 @@ async function arrancar() {
   leerURL();
   abrir.addEventListener("click", () => desplegar(nav.hidden));
   addEventListener("popstate", () => { leerURL(); mostrar(); });
-  addEventListener("pageshow", (ev) => { if (ev.persisted) { document.body.classList.remove("entrando"); mostrar({ instante: true }); } });  // de regreso de un interior
+  addEventListener("pageshow", (ev) => { if (ev.persisted) { document.body.classList.remove("entrando"); sonido.irse(false); mostrar({ instante: true }); } });  // de regreso de un interior
   addEventListener("keydown", (ev) => {
     const flecha = { ArrowLeft: 1, ArrowRight: -1 }[ev.key];
     if (flecha && escena && !ev.altKey && !ev.ctrlKey && !ev.metaKey) escena.girar(flecha * 70);  // dar la vuelta sin ratón

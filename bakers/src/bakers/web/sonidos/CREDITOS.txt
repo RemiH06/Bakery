@@ -1,0 +1,11 @@
+Los sonidos de Bakerland son grabaciones de Freesound, todas CC0 1.0 (dominio público, https://creativecommons.org/publicdomain/zero/1.0/)
+según la ficha de cada una, revisadas el 2026-12-29. Van recortadas, filtradas y pasadas a Opus a partir de la escucha previa.
+
+camotero.ogg              pnwheeler       Chiflido de un camotero, Oaxaca                     https://freesound.org/people/pnwheeler/sounds/831724/
+rebato.ogg, campanada.ogg jerry.berumen   Campanas de una iglesia a lo lejos, Hidalgo         https://freesound.org/people/jerry.berumen/sounds/511681/
+tren.ogg                  felix.blume     Un tren que pasa, Wadley, San Luis Potosí           https://freesound.org/people/felix.blume/sounds/166086/
+pajaros.ogg               raliuga         Amanecer en la barranca de Huentitán, Guadalajara   https://freesound.org/people/raliuga/sounds/654306/
+cascada.ogg               orlandorizo     Agua en Los Dinamos, Ciudad de México               https://freesound.org/people/orlandorizo/sounds/864312/
+grillos.ogg               jerry.berumen   Grillos de noche, Hidalgo                           https://freesound.org/people/jerry.berumen/sounds/511689/
+grillos.ogg               felix.blume     Grillos de noche, Chacahua, Oaxaca                  https://freesound.org/people/felix.blume/sounds/479041/
+bufido.ogg                craigsmith      Una locomotora de vapor parada                      https://freesound.org/people/craigsmith/sounds/675308/
