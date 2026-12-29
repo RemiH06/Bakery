@@ -12,6 +12,7 @@ const PASO = 2.3;                            // m/s de los trenes
 const PARADA = 15.6, SENAL = [17.2, .95];    // dónde espera el de carga en la vía del peñón; el semáforo, un poco adelante y a un lado
 const CONVOY = { pasajeros: ["maquina", "carbonera", "coche", "coche", "coche"], carga: ["maquina", "carbonera", "vagon 0", "vagon 1", "vagon 2"] };
 const LARGO = { maquina: [.89, 1.34], carbonera: [.46, .46], coche: [.83, .83], "vagon 0": [.75, .75], "vagon 1": [.75, .75], "vagon 2": [.75, .75] };
+const FARO = 8;                              // metros que alumbra una locomotora
 const PENACHO = 13, COLUMNAS = 4, ESTELA = 12;  // bolas de humo por columna, columnas a la vez, y las que deja la locomotora
 const LUZ = {  // color y qué tanto tapa el de la ventana
   corre: [1, .80, .42, .9], quieto: [.98, .74, .40, .55], descansa: [.30, .30, .46, .85], espera: [1, .62, .16, .95],
@@ -42,6 +43,9 @@ function via(puntos) {
 export function crearVida(cel, modelo, ahora = () => new Date()) {
   const C = modelo.ciudad, VIAS = { meseta: via(C.anillo), penon: via(C.penon) }, z0 = C.zvia;
   const M = new T.Matrix4(), giro = new T.Matrix4(), a = new T.Vector2(), b = new T.Vector2(), v = new T.Vector3(), q = new T.Quaternion(), EJE = new T.Vector3(0, 0, 1), e = new T.Vector3();
+  // En qué metro de la vía está cada boca del túnel: el modelo las da en grados alrededor del centro
+  const lejos = (s, grados) => { VIAS.meseta.en(s, a); return Math.abs(sin(atan2(a.x, -a.y) / 2 - grados * PI / 360)); };
+  const BOCAS = C.bocas.map(g => { let m = 0; for (let s = 0; s < VIAS.meseta.largo; s += .1) if (lejos(s, g) < lejos(m, g)) m = s; return m; });
   let ciudad = null, uso = 0, alguna = true, conPi = true, noche = 0;
   const casas = [...cel.piezas].filter(([k]) => /^barrio/.test(k)).map(([k, p]) => ({ p, lado: k.includes("penon") ? "penon" : "meseta" })), trabaja = { meseta: 0, penon: 0 };
 
@@ -86,8 +90,10 @@ export function crearVida(cel, modelo, ahora = () => new Date()) {
       } else if (despliega) Object.assign(carga, { visible: true, via: despliega.lado, s: 0, vel: 0 });  // sale de la estación
     }
     [pasajeros, carga].forEach((t, i) => {  // su faro alumbra la vía
-      if (!t.visible) { cel.faro[i].set(999, 999, 1, 0); return; }
-      const V = VIAS[t.via]; V.en(t.s + 1.2, a); V.en(t.s + .6, b); const l = hypot(a.x - b.x, a.y - b.y) || 1; cel.faro[i].set(a.x, a.y, (a.x - b.x) / l, (a.y - b.y) / l);
+      const V = VIAS[t.via], s = (t.s + 1.2) % V.largo; V.en(s, a); V.en(s - .6, b);
+      // En la meseta se acorta al llegar al túnel, se apaga dentro y crece al salir
+      const [entra, sale] = BOCAS, llega = !t.visible ? 0 : t.via !== "meseta" ? FARO : s < entra ? min(FARO, entra - s) : s < sale ? 0 : min(FARO, (s - sale) * 3), l = llega / (hypot(a.x - b.x, a.y - b.y) || 1);
+      cel.faro[i].set(a.x, a.y, (a.x - b.x) * l, (a.y - b.y) * l);
     });
     colocar(pasajeros); colocar(carga); vapor(pasajeros, reloj, quieto); vapor(carga, reloj, quieto);
   }

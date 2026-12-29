@@ -16,9 +16,9 @@ vec3 alumbrado(vec3 claro, float luz, vec3 n, int efecto) {
   float s = max(fwidth(q), .01); q = .42 * smoothstep(.13 - s, .13 + s, q) + .50 * smoothstep(.42 - s, .42 + s, q);
   vec3 tinte = m > 0. ? F.rgb / m : vec3(1.);
   if (efecto == 5 && m > .10) q = max(q, .85);                   // los letreros tienen su propia lámpara
-  for (int i = 0; i < 2; i++) {                                  // el faro de cada locomotora
-    vec2 d = vP.xy - uFaro[i].xy; float largo = dot(d, uFaro[i].zw), lado = abs(d.x * uFaro[i].w - d.y * uFaro[i].z);
-    if (largo > .1 && largo < 8. && lado < .22 + largo * .30 && vP.z < 2.6) { q = max(q, largo < 4.6 ? .85 : .42); tinte = vec3(1., .88, .62); }
+  for (int i = 0; i < 2; i++) {                                  // el faro de cada locomotora: dónde va, y hacia dónde y cuánto alumbra
+    float llega = length(uFaro[i].zw); vec2 d = vP.xy - uFaro[i].xy, u = uFaro[i].zw / max(llega, .001); float largo = dot(d, u), lado = abs(d.x * u.y - d.y * u.x), r = length(d) / max(llega, .001);
+    if (largo > .1 && r < 1. && lado < .22 + largo * .30 && vP.z < 2.6) { q = max(q, r < .58 ? .85 : .42); tinte = vec3(1., .88, .62); }
   }
   c = mix(c, claro * mix(vec3(1.), tinte, .72) * vec3(1.02, 1.06, 1.06), q);
   if (efecto == 2) c = mix(c, vec3(.60, .72, .98), .45);         // el agua que cae
@@ -45,7 +45,7 @@ vec3 deNoche(vec3 claro, float luz, vec3 n, int efecto, out float brillo) {
   return c;
 }`;
 
-export const uniformes = () => ({ uNoche: { value: 0 }, uFaroles: { value: null }, uFaro: { value: [0, 1].map(() => new T.Vector4(999, 999, 1, 0)) } });
+export const uniformes = () => ({ uNoche: { value: 0 }, uFaroles: { value: null }, uFaro: { value: [0, 1].map(() => new T.Vector4()) } });
 
 // Cada lámpara o ventana por separado: los triángulos que comparten vértices, solo los de las clases que se prenden
 function sueltas(m, clases) {
