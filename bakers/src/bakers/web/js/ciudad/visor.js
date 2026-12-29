@@ -78,6 +78,12 @@ export function crearVisor(lienzo, { cel, camara, reducido, tapa, actual, mover,
   lienzo.addEventListener("pointerleave", () => { encima = ""; despertar(); });
   lienzo.addEventListener("wheel", (ev) => { ev.preventDefault(); camara.acercar(Math.exp(ev.deltaY * .0011)); despertar(); }, { passive: false });
   lienzo.addEventListener("webglcontextlost", (ev) => { ev.preventDefault(); cancelAnimationFrame(pedido); pedido = 0; perder(); });
+  // La gráfica se cae si la máquina está muy ocupada, y regresa en segundos: la página se vuelve a abrir, y la URL dice dónde iba.
+  // A lo mucho una vez por minuto, para no quedarse dando vueltas, y nunca mientras alguien escribe
+  lienzo.addEventListener("webglcontextrestored", () => {
+    if (Date.now() - (sessionStorage.regreso ?? 0) < 60_000 || document.activeElement?.matches("input, textarea")) return;
+    sessionStorage.regreso = Date.now(); location.reload();
+  });
 
   return {
     ver(vista, instante) { camara.ver(vista, { instante: instante || reducido.matches }); encima = ""; medir(); },
