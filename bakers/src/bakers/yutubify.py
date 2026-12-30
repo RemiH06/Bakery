@@ -1,0 +1,53 @@
+"""Puente del panel a Yutubify (`23.Yutubify`), para la subpestaña "Videos" de la hoja "Cola": las listas de YouTube que
+se descargan para verlas, no para analizarlas.
+
+Yutubify corre en la máquina del panel, se publica aparte en el tailnet y ahí se ven los videos; por aquí solo pasan
+las listas y la cola. Se le reenvía quién está en el panel (`Tailscale-User-Login`), así que decide con su propia lista
+de cuentas: el panel no tiene más permiso que la persona. `BAKERS_YUTUBIFY` cambia la URL.
+"""
+import json
+import os
+import re
+from urllib import error, request
+
+URL = "http://127.0.0.1:8023"
+LISTA = re.compile(r"[\w-]{2,64}", re.ASCII)  # el mismo que en Yutubify: va en la ruta
+CALIDADES = (480, 720, 1080)
+ESPERA = 90  # segundos: leer de YouTube una lista de cientos de videos tarda
+_ABRIR = request.build_opener(request.ProxyHandler({})).open
+
+
+def pedir(metodo: str, ruta: str, quien: str, cuerpo: dict | None = None, espera: float = 10) -> tuple[int, dict]:
+    """(código, JSON) de Yutubify, con el error en la forma del panel: `{"error": "..."}`."""
+    peticion = request.Request(os.environ.get("BAKERS_YUTUBIFY", URL).rstrip("/") + ruta, method=metodo,
+                               data=None if cuerpo is None else json.dumps(cuerpo).encode(),
+                               headers={"Tailscale-User-Login": quien, "Content-Type": "application/json"})
+    try:
+        with _ABRIR(peticion, timeout=espera) as r:
+            return r.status, json.loads(r.read()) or {}  # las acciones sin respuesta mandan `null`
+    except error.HTTPError as err:
+        try:
+            detalle = json.loads(err.read())["detail"]
+        except (ValueError, KeyError, TypeError):
+            detalle = None
+        # Si la petición está mal armada, FastAPI manda una lista en vez de un texto
+        return err.code, {"error": detalle if isinstance(detalle, str) else f"Yutubify respondió {err.code}"}
+    except (OSError, ValueError) as err:  # URLError es OSError; ValueError, un JSON roto
+        return 502, {"error": f"Yutubify no responde: {err}"}
+
+
+def accion(cual: str, cuerpo: dict, quien: str) -> tuple[int, dict]:
+    """`agregar` una lista (y descargarla), `descargar` lo que le falta, `leer` si hay nuevos, `pausar` o `reanudar`."""
+    if cual in ("pausar", "reanudar"):
+        return pedir("POST", f"/api/cola/{cual}", quien)
+    if cual == "agregar":
+        enlace, calidad = cuerpo.get("enlace"), cuerpo.get("calidad")
+        if not isinstance(enlace, str) or not enlace.strip() or calidad not in CALIDADES:
+            return 400, {"error": f"enlace de la lista y calidad ({', '.join(map(str, CALIDADES))})"}
+        return pedir("POST", "/api/listas", quien, {"enlace": enlace, "calidad": calidad, "descargar": True}, ESPERA)
+    if cual in ("descargar", "leer"):
+        lista = cuerpo.get("lista")
+        if not isinstance(lista, str) or not LISTA.fullmatch(lista):
+            return 400, {"error": "falta la lista"}
+        return pedir("POST", f"/api/listas/{lista}/{cual}", quien, {}, ESPERA)
+    return 404, {"error": "no existe"}

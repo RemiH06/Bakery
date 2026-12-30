@@ -15,6 +15,10 @@ export function el(tag, props = {}, ...hijos) {
 // Arrays aplanados, sin null, "" ni false: lo que `el` acepta como hijos
 const limpios = (hijos) => hijos.flat(Infinity).filter(h => h != null && h !== "" && h !== false);
 
+// Un dato con su rótulo, su valor y su detalle; `extra` (un medidor, un botón) va debajo
+export const indicador = (rotulo, valor, sub, extra) => el("div", { class: "indicador" }, el("span", { class: "rotulo" }, rotulo),
+  el("b", { class: "valor" }, valor), sub ? el("span", { class: "sub" }, sub) : null, extra);
+
 export function svg(tag, attrs = {}) {
   const n = document.createElementNS("http://www.w3.org/2000/svg", tag);
   for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
@@ -38,7 +42,7 @@ export const mes = (ym) => `${MESES[+ym.slice(5, 7) - 1]} ${ym.slice(0, 4)}`;
 // de una máquina (cola, notas, Doll, Wicker) se pide a `panel`. Si la lista falla no se guarda: la siguiente la vuelve a pedir.
 let lista = null;
 export const listaMaquinas = () => lista ||= pedir("/api/maquinas").catch(e => { lista = null; throw e; });
-const DEL_PANEL = /^\/api\/(estado|agregar|pausa|reintentar|notas?|clases|doll|wicker|linneo|tabularium)(?=[/?]|$)/;
+const DEL_PANEL = /^\/api\/(estado|agregar|pausa|reintentar|notas?|clases|doll|wicker|yutubify|linneo|tabularium)(?=[/?]|$)/;
 
 export async function api(ruta, cuerpo, senal) {
   if (!DEL_PANEL.test(ruta)) return pedir(ruta, cuerpo, senal);

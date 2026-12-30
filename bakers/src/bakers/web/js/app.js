@@ -60,7 +60,7 @@ async function refrescar() {
 }
 
 hojas.inspo.vista = inspo.crear(hojas.inspo.raiz, navegar);
-hojas.cola.vista = cola.crear(hojas.cola.raiz, refrescar);
+hojas.cola.vista = cola.crear(hojas.cola.raiz, refrescar, navegar);
 hojas.maquinas.vista = maquinas.crear(hojas.maquinas.raiz, navegar);
 hojas.wicker.vista = wicker.crear(hojas.wicker.raiz);
 hojas.enlaces.vista = enlaces.crear(hojas.enlaces.raiz, navegar);

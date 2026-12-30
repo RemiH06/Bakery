@@ -1,10 +1,26 @@
-// La cola de reels: indicadores y el camino de una pieza (que filtra), pegar enlaces o un texto, reintentar,
-// y en pestañas las piezas y el registro (logs y errores de descarga).
-import { api, el, enlace, hora, poner, teclasPestanas } from "./util.js";
+// Dos colas en subpestañas: la de inspo (lo que se descarga para analizarse) y la de videos para ver (videos.js).
+// La de inspo: indicadores y el camino de una pieza (que filtra), pegar enlaces o un texto, reintentar, y en pestañas
+// las piezas y el registro (logs y errores de descarga).
+import { api, el, enlace, hora, indicador, poner, teclasPestanas } from "./util.js";
+import * as videos from "./videos.js";
 
 const ESTADOS = ["fallido", "bajado", "clasificar", "pendiente", "analizado", "usado"];
 
-export function crear(raiz, refrescar) {
+// `hojas` es [id, texto, panel]; `elegir` recibe el id, y quien llama decide si solo la muestra o también navega
+function pestanas(etiqueta, hojas, elegir) {
+  const lista = el("div", { class: "pestanas pestanas-cola", role: "tablist", "aria-label": etiqueta },
+    hojas.map(([id, texto]) => el("button", { type: "button", role: "tab", class: "pestana", id: `tab-${id}`, "data-hoja": id,
+      "aria-controls": `cola-${id}`, onclick: () => elegir(id) }, texto)));
+  teclasPestanas(lista, (t) => elegir(t.dataset.hoja));
+  const ver = (id) => hojas.forEach(([cual, , panel], i) => {
+    const t = lista.children[i], activa = cual === id;
+    t.setAttribute("aria-selected", String(activa)); t.tabIndex = activa ? 0 : -1;
+    panel.hidden = !activa;
+  });
+  return { lista, ver };
+}
+
+export function crear(raiz, refrescar, navegar) {
   let ultimo = null, filtro = "todos";
   const resumen = el("div", { class: "indicadores" });
   const texto = el("textarea", { id: "texto", required: true, placeholder: "Enlaces de Instagram, YouTube, TikTok o Facebook, o un texto" });
@@ -49,32 +65,23 @@ export function crear(raiz, refrescar) {
   // Piezas y Registro son pestañas de la misma tarjeta: no se ven a la vez
   const panelPiezas = el("div", { class: "pila", id: "cola-piezas", role: "tabpanel", "aria-labelledby": "tab-piezas" },
     filtros, el("label", { for: "buscar-cola", class: "sr-only" }, "Buscar piezas"), buscar, cuantas, items);
-  const panelRegistro = el("div", { id: "cola-registro", role: "tabpanel", "aria-labelledby": "tab-registro", hidden: true }, registro);
-  const pestanas = el("div", { class: "pestanas pestanas-cola", role: "tablist", "aria-label": "Piezas o registro" },
-    ...[["piezas", "Piezas"], ["registro", "Registro"]].map(([id, t]) => el("button", { type: "button", role: "tab", class: "pestana",
-      id: `tab-${id}`, "data-hoja": id, "aria-controls": `cola-${id}`, onclick: () => verHoja(id) }, t)));
-  teclasPestanas(pestanas, (t) => verHoja(t.dataset.hoja));
-
-  function verHoja(id) {
-    for (const t of pestanas.children) {
-      const activa = t.dataset.hoja === id;
-      t.setAttribute("aria-selected", String(activa)); t.tabIndex = activa ? 0 : -1;
-    }
-    panelPiezas.hidden = id !== "piezas"; panelRegistro.hidden = id !== "registro";
-  }
+  const panelRegistro = el("div", { id: "cola-registro", role: "tabpanel", "aria-labelledby": "tab-registro" }, registro);
+  const { lista: pestanasPiezas, ver: verHoja } = pestanas("Piezas o registro",
+    [["piezas", "Piezas", panelPiezas], ["registro", "Registro", panelRegistro]], (id) => verHoja(id));
   verHoja("piezas");
 
-  raiz.append(
+  const hojaInspo = el("div", { class: "cola", id: "cola-inspo", role: "tabpanel", "aria-labelledby": "tab-inspo" },
     el("section", { class: "tarjeta", "aria-labelledby": "t-resumen" }, el("h3", { id: "t-resumen" }, "Ahora"), resumen, controles, camino),
     el("section", { class: "tarjeta", "aria-labelledby": "t-agregar" }, el("h3", { id: "t-agregar" }, "Agregar enlaces o un texto"), form),
     cajaFallidos,
-    el("section", { class: "tarjeta tarjeta-pestanas", "aria-label": "Piezas y registro" }, pestanas, panelPiezas, panelRegistro));
+    el("section", { class: "tarjeta tarjeta-pestanas", "aria-label": "Piezas y registro" }, pestanasPiezas, panelPiezas, panelRegistro));
+  const hojaVideos = el("div", { class: "cola", id: "cola-videos", role: "tabpanel", "aria-labelledby": "tab-videos" });
+  const vistaVideos = videos.crear(hojaVideos);
+  // Cuál se ve va en la URL (`#cola?c=videos`), como los filtros de las demás hojas; sin nada, la de inspo
+  const colas = pestanas("Qué cola", [["inspo", "Inspo", hojaInspo], ["videos", "Videos", hojaVideos]],
+    (id) => navegar("cola", { c: id === "inspo" ? "" : id }));
+  raiz.append(colas.lista, hojaInspo, hojaVideos);
   buscar.addEventListener("input", () => ultimo && pintarItems(ultimo));
-
-  function indicador(rotulo, valor, sub, extra) {
-    return el("div", { class: "indicador" }, el("span", { class: "rotulo" }, rotulo), el("b", { class: "valor" }, valor),
-      sub ? el("span", { class: "sub" }, sub) : null, extra);
-  }
 
   function pintarResumen(d) {
     const r = d.resumen, c = r.conteo;
@@ -181,7 +188,10 @@ export function crear(raiz, refrescar) {
 
   return {
     actualizar(d) { ultimo = d; pintar(); pintarRegistro(d); },
-    mostrar() {},
+    mostrar(params) {
+      colas.ver(params.c === "videos" ? "videos" : "inspo");
+      vistaVideos.mostrar();
+    },
     enfocar() { texto.focus(); },
   };
 }

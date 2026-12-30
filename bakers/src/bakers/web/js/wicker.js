@@ -2,7 +2,7 @@
 // clientes. Todo pasa por el panel (`/api/wicker/...`); el navegador nunca ve el secreto de administración.
 // Con un correo, el alta se vuelve entrega: la llave no pasa por aquí, la ve esa persona una vez en la página de
 // entrega de Wicker tras iniciar sesión en Access. Con un floppy, la llave queda atada a esa colección de Doll.
-import { api, el, hora, poner } from "./util.js";
+import { api, el, hora, indicador, poner } from "./util.js";
 
 const NIVELES = ["alto", "medio", "bajo"];
 const RECHAZOS = { cuota_minuto: "cuota por minuto", cuota_dia: "cuota del día", modelo: "modelo no permitido",
@@ -94,11 +94,6 @@ export function crear(raiz) {
     el("section", { class: "tarjeta", "aria-labelledby": "t-w-entregas" }, el("h3", { id: "t-w-entregas" }, "Entregas pendientes"), pendientes));
 
   // ── Ahora: turno, filas y horno ──
-  function indicador(rotulo, valor, sub) {
-    return el("div", { class: "indicador" }, el("span", { class: "rotulo" }, rotulo), el("b", { class: "valor" }, valor),
-      sub ? el("span", { class: "sub" }, sub) : null);
-  }
-
   function pintarAhora(d) {
     const t = d.turno, h = d.horno;
     const quien = (x) => x ?? "sin llave";

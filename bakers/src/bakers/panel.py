@@ -19,7 +19,7 @@ from importlib.resources import files
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from . import agente, clases, cola, core, linneo, notas, reel, tabularium, wicker
+from . import agente, clases, cola, core, linneo, notas, reel, tabularium, wicker, yutubify
 from .core import BakerError
 
 PUERTO = 8093  # registrado en 48.SkillShot/PORTS.md
@@ -218,6 +218,8 @@ class _Panel(agente.Base):
             self._responder(*agente.atender(self.cfg, "GET", url.path, q))
         elif url.path in ("/api/wicker/estado", "/api/wicker/uso", "/api/wicker/entregas"):
             self._responder(*wicker.pedir("GET", url.path.removeprefix("/api/wicker")))
+        elif url.path == "/api/yutubify":
+            self._responder(*yutubify.pedir("GET", "/api/listas", self.headers["Tailscale-User-Login"]))
         elif url.path.startswith("/api/linneo/"):
             codigo, cuerpo, tipo = linneo.atender(url.path.removeprefix("/api/linneo/"), uno)
             # Una foto de Commons no cambia: el navegador la guarda un mes
@@ -287,6 +289,11 @@ class _Panel(agente.Base):
                 if not isinstance(cuerpo, dict):
                     return self._responder(400, {"error": "JSON inválido (un objeto)"})
                 return self._responder(*wicker.accion(self.path.removeprefix("/api/wicker/"), cuerpo))
+            elif self.path.startswith("/api/yutubify/"):  # agregar, descargar, leer, pausar, reanudar
+                if not isinstance(cuerpo, dict):
+                    return self._responder(400, {"error": "JSON inválido (un objeto)"})
+                return self._responder(*yutubify.accion(self.path.removeprefix("/api/yutubify/"), cuerpo,
+                                                        self.headers["Tailscale-User-Login"]))
             elif self.path in agente.RUTAS:
                 if not isinstance(cuerpo, dict):
                     return self._responder(400, {"error": "JSON inválido (un objeto)"})
