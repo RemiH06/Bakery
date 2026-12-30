@@ -8,6 +8,7 @@ import pytest
 from bakers import panel, yutubify
 
 YO = {"Tailscale-User-Login": "remi@example.com"}
+HTTP = httpx.Client(verify=False)  # uno para todas: cada `httpx.get` suelto relee los certificados, y aquí no hay HTTPS
 
 
 class _Falso(BaseHTTPRequestHandler):
@@ -65,37 +66,46 @@ def url(falso, monkeypatch):
 
 
 def test_el_panel_reenvia_quien_es_y_no_su_propio_permiso(url, falso):
-    assert httpx.get(f"{url}/api/yutubify", headers=YO).json() == {"ok": True}
-    otra = httpx.get(f"{url}/api/yutubify", headers={"Tailscale-User-Login": "otra@example.com"})
+    assert HTTP.get(f"{url}/api/yutubify", headers=YO).json() == {"ok": True}
+    otra = HTTP.get(f"{url}/api/yutubify", headers={"Tailscale-User-Login": "otra@example.com"})
 
     assert (otra.status_code, otra.json()) == (403, {"error": "Solo desde el tailnet, con una cuenta de la lista."})
     assert [(m, r, q) for m, r, q, _ in falso] == [
         ("GET", "/api/listas", "remi@example.com"), ("GET", "/api/listas", "otra@example.com")]
 
 
+def test_los_videos_de_una_lista_se_piden_por_su_id_y_nada_mas(url, falso):
+    assert HTTP.get(f"{url}/api/yutubify/lista", params={"id": "PLx"}, headers=YO).status_code == 200
+    for malo in ("", "../videos/x", "PLx/zip/video", "PLx?a=1"):
+        assert HTTP.get(f"{url}/api/yutubify/lista", params={"id": malo}, headers=YO).status_code == 400, malo
+    assert [(m, r) for m, r, *_ in falso] == [("GET", "/api/listas/PLx")]
+
+
 def test_sin_tailnet_el_panel_no_le_pregunta_a_nadie(url, falso):
-    assert httpx.get(f"{url}/api/yutubify").status_code == 403
-    assert httpx.post(f"{url}/api/yutubify/pausar", json={}).status_code == 403
+    assert HTTP.get(f"{url}/api/yutubify").status_code == 403
+    assert HTTP.get(f"{url}/api/yutubify/lista?id=PLx").status_code == 403
+    assert HTTP.post(f"{url}/api/yutubify/pausar", json={}).status_code == 403
     assert falso == []
 
 
 def test_las_acciones_van_a_su_ruta_solo_con_los_campos_que_tocan(url, falso):
-    for cual, cuerpo in [("agregar", {"enlace": "https://youtube.com/playlist?list=PLx", "calidad": 480, "otro": 1}),
+    for cual, cuerpo in [("agregar", {"enlace": "https://youtube.com/playlist?list=PLx", "calidad": 0, "otro": 1}),
                          ("descargar", {"lista": "PLx"}), ("leer", {"lista": "PLx"}), ("pausar", {}), ("reanudar", {})]:
-        assert httpx.post(f"{url}/api/yutubify/{cual}", headers=YO, json=cuerpo).status_code == 200, cual
+        assert HTTP.post(f"{url}/api/yutubify/{cual}", headers=YO, json=cuerpo).status_code == 200, cual
 
     assert [(r, c) for _, r, _, c in falso] == [
-        ("/api/listas", {"enlace": "https://youtube.com/playlist?list=PLx", "calidad": 480, "descargar": True}),
+        ("/api/listas", {"enlace": "https://youtube.com/playlist?list=PLx", "calidad": 0, "descargar": True}),
         ("/api/listas/PLx/descargar", {}), ("/api/listas/PLx/leer", {}), ("/api/cola/pausar", None), ("/api/cola/reanudar", None)]
 
 
 @pytest.mark.parametrize("cual, cuerpo, codigo", [
-    ("agregar", {"enlace": "", "calidad": 720}, 400), ("agregar", {"enlace": "x", "calidad": 4320}, 400),
+    ("agregar", {"enlace": "", "calidad": 720}, 400), ("agregar", {"enlace": "x", "calidad": 999}, 400),
+    ("agregar", {"enlace": "x"}, 400), ("agregar", {"enlace": "x", "calidad": False}, 400),
     ("agregar", {"enlace": ["x"], "calidad": 720}, 400), ("agregar", {"enlace": "x", "calidad": [720]}, 400),
     ("leer", {"lista": "../videos/x"}, 400), ("descargar", {"lista": "PLx/../../cola/pausar"}, 400), ("descargar", {}, 400),
     ("borrar", {"lista": "PLx"}, 404), ("agregar", ["x"], 400)])
 def test_lo_mal_armado_no_sale_del_panel(url, falso, cual, cuerpo, codigo):
-    assert httpx.post(f"{url}/api/yutubify/{cual}", headers=YO, json=cuerpo).status_code == codigo
+    assert HTTP.post(f"{url}/api/yutubify/{cual}", headers=YO, json=cuerpo).status_code == codigo
     assert falso == []
 
 

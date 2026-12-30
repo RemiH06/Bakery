@@ -255,6 +255,9 @@ label, .etiqueta { display: block; font-size: 13px; color: var(--tenue); margin-
 .renglon .botones .boton { padding: 6px; white-space: nowrap; }  /* «Desplegando…» cabe en su celda */
 .sueltos { margin-top: 2px; }
 .sueltos summary { color: var(--tenue); font-size: 13.5px; }
+.guardados { margin: 4px 0 0; padding: 0; list-style-position: inside; max-height: 26rem; overflow-y: auto; }
+.items .guardados li { display: flex; align-items: center; gap: 8px; padding: 5px 0; }
+.guardados li > span:first-child { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 @container (max-width: 32rem) {  /* por el ancho de la tarjeta, no de la ventana: a 1000 px hay dos tarjetas angostas */
   .items li.renglon { grid-template-columns: 6.4rem minmax(0, 1fr); grid-template-rows: none; }
   .renglon > .insignia { grid-row: 1; }

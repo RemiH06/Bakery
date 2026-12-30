@@ -220,6 +220,8 @@ class _Panel(agente.Base):
             self._responder(*wicker.pedir("GET", url.path.removeprefix("/api/wicker")))
         elif url.path == "/api/yutubify":
             self._responder(*yutubify.pedir("GET", "/api/listas", self.headers["Tailscale-User-Login"]))
+        elif url.path == "/api/yutubify/lista":
+            self._responder(*yutubify.lista(uno("id"), self.headers["Tailscale-User-Login"]))
         elif url.path.startswith("/api/linneo/"):
             codigo, cuerpo, tipo = linneo.atender(url.path.removeprefix("/api/linneo/"), uno)
             # Una foto de Commons no cambia: el navegador la guarda un mes
