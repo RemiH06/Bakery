@@ -112,7 +112,7 @@ label, .etiqueta { display: block; font-size: 13px; color: var(--tenue); margin-
 .pestanas { display: flex; gap: 6px; margin: 18px 0 0; padding: 0 0 0 2px; overflow-x: auto; scrollbar-width: thin; border-bottom: 1px solid var(--borde); }
 .pestana { display: inline-flex; align-items: center; gap: 7px; flex: none; min-height: 42px; padding: 8px 14px 9px;
   font: 600 14px var(--sans); color: var(--tenue); background: transparent; border: 1px solid transparent; border-bottom: 0;
-  border-radius: 8px 8px 0 0; cursor: pointer; position: relative; top: 1px; }
+  border-radius: 8px 8px 0 0; cursor: pointer; position: relative; }
 .pestana .n { font: 12.5px var(--mono); color: var(--tenue); }
 .pestana:hover { color: var(--texto); }
 .pestana[aria-selected="true"] { color: var(--texto); background: var(--papel); border-color: var(--borde); }
