@@ -11,6 +11,7 @@ const GENERAL = { r: 0, z: 1.6, el: 19, d: 70, angosta: 104, tope: 1.22 };
 const LUGAR = {
   cerca: 2, lejos: 240, lejania: 30, fondo: 0xf0a583, aire: [.93, .66, .55], bruma: { antes: 0, largo: 130, tope: .62 },
   sombra: { ancho: 40, alto: 32, centro: 2, dista: 80, hasta: 170 }, sinSombra: /^(campo|rio|terreno)/, vidrio: "edif linneo",
+  tinte: [1.05, .925, .83], veladura: [.73, .65, .82], hoja: [.56, .61, .72],  // la luz de la tarde, y de qué color es la veladura de lo que queda a la sombra
   // El cielo es papel con rayas de tinta; los cerros, de los de cerca a los de lejos, y su tinta
   papel: [.985, .775, .575], raya: [.905, .560, .455], monte: [[.690, .575, .420], [.890, .680, .575], [.36, .20, .28]],
   ocaso: { papel: [.800, .470, .455], raya: [.455, .255, .400], monte: [[.270, .205, .315], [.505, .345, .435], [.165, .085, .200]], aire: [.500, .345, .420] },
@@ -127,9 +128,12 @@ function desplegar(si) { nav.hidden = !si; abrir.setAttribute("aria-expanded", s
 // ---------------------------------------------------------------- la escena
 
 async function montar() {
-  const [{ cargarModelo }, { crearCel }, { crearCamara }, { crearVisor }, { crearVida }, { cargarFondo }] = await Promise.all(["modelo", "cel", "camara", "visor", "vida", "fondo"].map(x => import(`./${x}.js`)));
-  const [modelo, fondo] = await Promise.all([cargarModelo("/web/modelos/ciudad.bin"), cargarFondo()]), cel = crearCel(lienzo, modelo, LUGAR), vida = crearVida(cel, modelo, ahora), { plazas, altos, tunel, bocas: [, boca] } = modelo.ciudad;
-  const visor = crearVisor(lienzo, { cel, camara: crearCamara(cel.camara), reducido, tapa: () => cedula.hidden ? null : cedula.getBoundingClientRect(), actual: () => edificio,
+  const [{ cargarModelo }, { crearCel }, { crearCamara }, { crearVisor }, { crearVida }, { cargarFondo }, { cargarPintura }, { cargarSiembra, sembrar }] = await Promise.all(["modelo", "cel", "camara", "visor", "vida", "fondo", "pintura", "siembra"].map(x => import(`./${x}.js`)));
+  const [modelo, siembra, fondo] = await Promise.all([cargarModelo("/web/modelos/ciudad.bin"), cargarSiembra("/web/modelos/siembra.bin"), cargarFondo()]), pintura = cargarPintura(modelo);
+  sembrar(modelo, siembra);
+  const cel = crearCel(lienzo, modelo, LUGAR, pintura); await pintura.subir(cel.render);
+  const vida = crearVida(cel, modelo, ahora), { plazas, altos, tunel, bocas: [, boca] } = modelo.ciudad;
+  const visor = crearVisor(lienzo, { lento: 22.2, cel, camara: crearCamara(cel.camara), reducido, tapa: () => cedula.hidden ? null : cedula.getBoundingClientRect(), actual: () => edificio,
     mover: vida.mover, tocar: (id) => { if (Object.hasOwn(EDIFICIOS, id)) ir(id); }, perder: sinEscena });
   function vista(id, cerca = false) {
     const [x, y, z, r, giro] = id === "tunel" ? [...tunel.slice(0, 3), 3.4, tunel[4]] : plazas[id], alto = altos[id] - z, lado = id === "reloj" ? 0 : giro - Math.atan2(x, -y) * 180 / Math.PI;

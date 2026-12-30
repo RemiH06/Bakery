@@ -132,9 +132,10 @@ function desplegar(si) { nav.hidden = !si; abrir.setAttribute("aria-expanded", s
 // ---------------------------------------------------------------- la escena
 
 async function montar() {
-  const [{ cargarModelo }, { crearCel }, { crearCamara }, { crearVisor }, { crearAnimales }] = await Promise.all(["modelo", "cel", "camara", "visor", "animales"].map(x => import(`./${x}.js`)));
-  const modelo = await cargarModelo("/web/modelos/linneo.bin"), cel = crearCel(lienzo, modelo), animales = crearAnimales(cel, modelo);
-  const visor = crearVisor(lienzo, { cel, camara: crearCamara(cel.camara), reducido, tapa: () => cedula.hidden ? null : cedula.getBoundingClientRect(), actual: () => seccion,
+  const [{ cargarModelo }, { crearCel }, { crearCamara }, { crearVisor }, { crearAnimales }, { cargarPintura }] = await Promise.all(["modelo", "cel", "camara", "visor", "animales", "pintura"].map(x => import(`./${x}.js`)));
+  const modelo = await cargarModelo("/web/modelos/linneo.bin"), pintura = modelo.capas && cargarPintura(modelo), cel = crearCel(lienzo, modelo, undefined, pintura), animales = crearAnimales(cel, modelo);
+  await pintura?.subir(cel.render);
+  const visor = crearVisor(lienzo, { lento: 22.2, cel, camara: crearCamara(cel.camara), reducido, tapa: () => cedula.hidden ? null : cedula.getBoundingClientRect(), actual: () => seccion,
     mover: (t, dt, quieto) => { if (!quieto) animales(t, dt); }, tocar: ir, perder: sinEscena });
   return { ...visor, ver: (s, instante) => visor.ver(VISTAS[s] ?? GENERAL, instante) };
 }

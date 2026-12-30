@@ -19,16 +19,19 @@ const LUGAR = {
 };
 const MAXIMO = 2.3e6;               // pixeles de salida: un poco más de 1920 x 1080
 const CORTE = .24, NUEVO = .14;     // dónde empieza la sombra; cuánto pesa el cuadro nuevo en el promedio
-const AL_FINAL = { fondo: 1e3, campana: 1e4 };  // lo demás va de adelante hacia atrás: lo tapado no se pinta
+const AL_FINAL = { fondo: 1e3, campana: 1e4 }, SUELO = /^(terreno|campo|penon|calles|rio)\b/;  // lo demás va de adelante hacia atrás: lo tapado no se pinta
 const SIN_SOMBRA = new Set(["fondo", "campana"]);  // la reciben o quedan detrás de todo, pero no la dan
 const AFUERA = new Set(["mesa", "zocalo"]);  // lo que está fuera de la campana no se aclara
 const f1 = (x) => x.toFixed(1), f5 = (x) => x.toFixed(5);
 
-const COMUN = `precision highp float; precision highp int;
+const COMUN = `precision highp float; precision highp int; precision highp sampler2DArray;
 uniform highp sampler2D uClases;`;
 
 const VERTICE = `${COMUN}
 in vec4 position; in vec4 normal;
+#ifdef PINTADO
+in vec2 uv; in vec4 capa; out vec3 vUV; flat out int vModo;  // en qué parte de qué capa está su color; el modo: 1 mancha de follaje, 2 suelo, 3 campo, 5 bocanada de humo
+#endif
 uniform mat4 modelMatrix, viewMatrix, projectionMatrix, uSolar;
 uniform float uK, uT, uAleteo; uniform int uBicho;
 flat out ivec2 vQue; out vec3 vN; out vec3 vS;  // vQue: pieza y clase
@@ -42,6 +45,9 @@ out vec3 vP; uniform int uPieza;
 in float azar; flat out float vAzar;
 #endif
 void main() {
+#ifdef PINTADO
+  vUV = vec3(uv, capa.x); vModo = int(capa.y);
+#endif
   int clase = int(normal.w) + 128, pieza = int(position.w), viento = pieza >> 12;
   vec3 p = position.xyz * uK, n = normal.xyz;
   int marcas = uBicho == 1 ? int(texelFetch(uClases, ivec2(clase, 2), 0).z * 255. + .5) : 4;
@@ -67,6 +73,12 @@ void main() {
   vAzar = azar;
 #endif
   vN = mat3(modelMatrix) * n;
+#ifdef HOJA
+  if (vModo == 5) {  // siempre da la cara: sus esquinas nacen de un punto y se abren hacia los lados de la pantalla
+    vec3 abre = normal.xyz / 127.; mat3 m = transpose(mat3(viewMatrix)); vec3 d = m[0] * abre.x + m[1] * abre.y;
+    w.xyz += d * abre.z * 4. * length(modelMatrix[0].xyz); vN = d + m[2] * .75; vP = w.xyz;
+  }
+#endif
   vQue = ivec2(pieza & 4095, clase);
 #ifdef CIUDAD
   if (uPieza > 0) vQue.x = uPieza; else vQue.x -= uPieza;  // una copia es una pieza sola, o conserva las suyas en otro tramo de números
@@ -82,6 +94,12 @@ void main() {
 const COLOR = (sesgo) => `${COMUN} precision highp sampler2DShadow;
 uniform sampler2DShadow uMapa; uniform vec3 uSol, uMira; uniform float uToca; uniform int uBicho;
 flat in ivec2 vQue; in vec3 vN; in vec3 vS;
+#ifdef PINTADO
+in vec3 vUV; flat in int vModo; uniform highp sampler2DArray uPintura; uniform vec3 uTinte, uVeladura, uVeladuraHoja, uOjo, uMedia; vec3 trama = vec3(1.);
+#ifndef NOCHE
+uniform sampler2D uGrano;
+#endif
+#endif
 #ifdef CAMPANA
 in float vEnfrente;
 #endif
@@ -100,17 +118,75 @@ void main() {
   if (gl_FrontFacing && int(texelFetch(uClases, ivec2(vQue.y, 2), 0).z * 255. + .5) >> 4 == 4) discard;  // el vidrio de este lado no estorba
 #endif
   vec3 n = normalize(vN) * (gl_FrontFacing ? 1. : -1.), claro = texelFetch(uClases, ivec2(vQue.y, 0), 0).rgb, c = claro;
+#ifdef PINTADO
+  // El color es el de su pintura, no el de su clase. La sombra es una veladura encima: deja ver lo pintado
+  vec4 pinta = texture(uPintura, vUV, -.6); bool mancha = false; const vec3 GRIS = vec3(.30, .59, .11);
+#ifdef HOJA
+  mancha = vModo == 1 || vModo == 5;
+  if (vModo == 5) { if (pinta.a < .5) discard; } else if (mancha) {
+    vec3 hacia = normalize(uOjo - vP), plana = normalize(cross(dFdx(vP), dFdy(vP)));  // una mancha vista de filo no se dibuja: sería una raya
+    if (pinta.a * smoothstep(.06, .34, abs(dot(hacia, plana))) < .5) discard;
+    n = normalize(vN);
+  }
+#endif
+#ifdef NOCHE
+  vec3 dx = dFdx(vP), dy = dFdy(vP); vec2 ux = dFdx(vUV.xy), uy = dFdy(vUV.xy);
+  if (vModo == 2 || vModo == 3) {  // el suelo: el plano pintado de la ciudad, y encima el pasto de cerca. Hacia afuera el plano se acaba y queda el pasto, manchado con él mismo a lo grande
+    // Con textureGrad: una lectura normal dentro de un if obliga a ejecutarlo en todos los pixeles, también en los de las casas
+    vec2 q = vP.xy / 14.; vec4 qd = vec4(dx.xy, dy.xy) / 22.;
+    #define LEE(a, b, e) textureGrad(uPintura, vec3(a, b), (e) * qd.xy, (e) * qd.zw)
+    float gris = dot(uMedia, GRIS), fuera = vModo == 3 ? 1. : smoothstep(36., 46., length(vP.xy)), lejos = 1., g = 1., pared = vModo == 3 ? 0. : smoothstep(.86, .54, abs(n.z)); vec4 pasto = pinta;
+    if (vModo == 2 && pared < 1.) pasto = LEE(vec2(q.x, -q.y), 1., 1.);
+    g = dot(pasto.rgb, GRIS) / gris;
+    if (fuera > 0.) lejos = mix(1., dot(LEE(vec2(q.y * .17 + .3, q.x * .17), 1., .27).rgb, GRIS) / gris, .9);
+    float cerca = pared < 1. ? smoothstep(.040, .012, length(abs(dx.xy) + abs(dy.xy))) : 0.;  // de cerca manda la pincelada: el grano del plano, ampliado, la ensuciaría
+    if (cerca > 0.) { float f = dot(LEE(vec2(q.y * 2.3 + .2, q.x * 2.3), 1., 2.).rgb, GRIS) / gris; f = mix(1., clamp(pow(g, .9) * pow(f, 1.3), .5, 1.25), cerca); g = min(g * f, 1.3); pasto.rgb *= f; if (vModo == 2) pinta = mix(pinta, textureGrad(uPintura, vUV, 4. * ux, 4. * uy), cerca); }
+    if (pared > 0.) {  // en lo empinado el plano saldría estirado: ahí se ve la tierra cortada, con sus capas a nivel
+      if (pared < 1.) pared = smoothstep(.80, .60, abs(n.z) + (g - 1.) * .22);
+      vec2 k = pow(abs(n.xy), vec2(4.)); k /= k.x + k.y; k = clamp((k - .06) / .88, 0., 1.); float alto = (10.7 - vP.z) / 18.4; vec4 tierra = vec4(0.);
+      if (k.y > 0.) tierra += k.y * textureGrad(uPintura, vec3(vP.x / 18.4, alto, 2.), vec2(dx.x, -dx.z) / 28., vec2(dy.x, -dy.z) / 28.);
+      if (k.x > 0.) tierra += k.x * textureGrad(uPintura, vec3(vP.y / 18.4 + .37, alto, 2.), vec2(dx.y, -dx.z) / 28., vec2(dy.y, -dy.z) / 28.);
+      pinta = mix(pinta, tierra, pared); g = mix(g, 1., pared);
+    }
+    pinta.rgb = vModo == 3 ? pasto.rgb * lejos : pinta.rgb * mix(vec3(mix(1., g, .7)), pasto.rgb / uMedia * lejos, fuera); pinta.a = mix(pinta.a, pasto.a, .6);
+  }
+#endif
+#ifndef NOCHE
+  pinta.rgb = pow(max(pinta.rgb, .004), vec3(.72 + .56 * texture(uGrano, vUV.xy * 20.).r));  // el pigmento se junta en el grano del papel; de lejos no se nota
+#endif
+  claro = pinta.rgb * uTinte; c = claro;
+#endif
   int marcas = int(texelFetch(uClases, ivec2(vQue.y, 2), 0).z * 255. + .5);  // 1: siempre a la luz; 2: con brillo
   float luz = 1., brillo = 0.;
   if ((marcas & 1) == 0) {
     float l = dot(n, uSol), a = max(fwidth(l), .004); luz = smoothstep(${CORTE} - a, ${CORTE} + a, l);
-    if (luz > 0. && all(lessThan(abs(vS.xy - .5), vec2(.499)))) luz *= smoothstep(.2, .8, texture(uMapa, vec3(vS.xy, vS.z - ${f5(.0009 * sesgo)} - ${f5(.0012 * sesgo)} * (1. - l))));
+    if (luz > 0. && all(lessThan(abs(vS.xy - .5), vec2(.499)))) luz *= smoothstep(.2, .8, textureLod(uMapa, vec3(vS.xy, vS.z - ${f5(.0009 * sesgo)} - ${f5(.0012 * sesgo)} * (1. - l)), 0.));
+#ifdef PINTADO
+    if (mancha) { float g = dot(pinta.rgb, vec3(.3, .6, .1)); float s = l > -.9 ? smoothstep(-.12, .55, l + .5 * (g - .45)) : 0.; luz = s * mix(.45, 1., luz > 0. || l > ${CORTE} ? luz : 1.); }  // el paso a la sombra sigue las pinceladas
+    // La sombra también está pintada: qué tan cargada va en cada punto lo dice el lavado que trae el objeto en su canal alfa
+    c = claro * (mancha ? mix(uVeladuraHoja, vec3(1.), luz) : pow(mix(uVeladura, vec3(.80, .70, .68), smoothstep(.45, .20, pinta.a) * .7), vec3((1. - luz) * (.45 + 1.1 * pinta.a))));
+#else
     c = mix(uBicho == 1 ? claro * .8 : texelFetch(uClases, ivec2(vQue.y, 1), 0).rgb, claro, luz);  // una mariposa no pierde su color a la sombra
+#endif
+#ifndef PINTADO
     if ((marcas & 2) != 0) c = mix(c, sqrt(c) * .75 + .24, luz * smoothstep(.968, .976, dot(n, normalize(uSol + uMira))));
+#endif
   }
 #ifdef CIUDAD
   int efecto = marcas >> 4;
+#ifdef PINTADO
+  if (efecto == 1) {  // un vidrio prendido sigue siendo de acuarela: la luz se asoma entre lo pintado. Los de las casas están pintados oscuros, con su marco claro
+#ifdef NOCHE
+    float g = dot(pinta.rgb, GRIS); bool casa = vAzar > 0.;
+    trama = casa ? vec3(1.1 - .62 * smoothstep(.42, .74, g)) : pinta.rgb * pinta.rgb * 1.12; if (!casa) c = mix(c, uVentana.rgb * trama, uVentana.a);
+#else
+    trama = vec3(2. * pinta.a); c = mix(c, min(uVentana.rgb * trama, 1.), uVentana.a);  // en una sala, lo que cambia de color trae en el alfa qué tan cargado va el lavado en cada punto
+#endif
+  }
+#else
   if (efecto == 1) c = mix(c, uVentana.rgb, uVentana.a);         // ventanas y focos: dicen cómo va lo de adentro
+#endif
+  if (efecto == 1) {}
   else if (efecto == 2 && fract(vP.z * .42 + uT * .55 + sin((vP.x + vP.y) * 3.1) * .22) < .16) c = mix(c, vec3(1., .93, .86), .55);  // el agua que cae
   else if (efecto == 3) {                                        // el río corre alrededor del peñón
     float a = atan(vP.x, -vP.y) * 15., r = length(vP.xy), o = sin(r * 5.3 + sin(a * .35) * 1.8);
@@ -132,6 +208,9 @@ void main() {
 
 const SOMBRA = `precision highp float; in vec4 position; uniform mat4 modelViewMatrix, projectionMatrix;
 void main() { gl_Position = projectionMatrix * modelViewMatrix * vec4(position.xyz, 1.); }`;
+const SOMBRA_HOJA = `precision highp float; in vec4 position; in vec2 uv; in vec4 capa; out vec3 vUV; flat out int vModo; uniform mat4 modelViewMatrix, projectionMatrix;
+void main() { vUV = vec3(uv, capa.x); vModo = int(capa.y); gl_Position = projectionMatrix * modelViewMatrix * vec4(position.xyz, 1.); }`;
+const HOJA = `precision highp float; in vec3 vUV; flat in int vModo; uniform highp sampler2DArray uPintura; out vec4 o; void main() { if (vModo == 1 && texture(uPintura, vUV).a < .5) discard; o = vec4(1.); }`;
 const NADA = `precision highp float; out vec4 o; void main() { o = vec4(1.); }`;
 const PLANO = `precision highp float; in vec3 position; void main() { gl_Position = vec4(position, 1.); }`;
 
@@ -248,7 +327,8 @@ function texturaPares(modelo) {  // 255 donde entre esos dos nombres sí va lín
 }
 
 // Lanza si no hay WebGL 2: quien la llama deja la versión en texto
-export function crearCel(lienzo, modelo, lugar = LUGAR) {
+// `pintura`: las capas de `pintura.js`; con ellas cada cosa trae su color y sus líneas pintadas
+export function crearCel(lienzo, modelo, lugar = LUGAR, pintura = null) {
   // Las salas también son `ciudad` (ventanas, piezas apagadas, su cielo de cuatro tonos); la noche es solo de Bakerland por fuera
   const deNoche = !!lugar.noche, ciudad = deNoche || !!lugar.cielo, defines = { ...(ciudad && { CIUDAD: 1 }), ...(deNoche && { NOCHE: 1 }) }, { sombra } = lugar;
   const render = new T.WebGLRenderer({ canvas: lienzo, antialias: false, alpha: false, powerPreference: "high-performance" });
@@ -257,11 +337,13 @@ export function crearCel(lienzo, modelo, lugar = LUGAR) {
   const quietas = new T.Scene(), sueltas = new T.Scene(), siluetas = new T.Scene(), lampara = new T.Vector3(...modelo.sol).normalize(), sol = lampara.clone();
   const comunes = { uClases: { value: texturaClases(modelo) }, uSolar: { value: new T.Matrix4() }, uSol: { value: sol },
     uMira: { value: new T.Vector3() }, uMapa: { value: null }, uT: { value: 0 }, ...(deNoche && deLaLuz()) };
+  const v3 = (a) => ({ value: new T.Vector3(...a) }), dePintura = pintura && { uPintura: pintura.uPintura, uGrano: pintura.uGrano, uMedia: v3(pintura.media), uTinte: v3(lugar.tinte ?? [1, 1, 1]), uVeladura: v3(lugar.veladura ?? modelo.veladura), uVeladuraHoja: v3(lugar.hoja ?? modelo.veladura), uOjo: { value: camara.position } };
+  if (pintura) Object.assign(comunes, dePintura);
   const faroles = deNoche ? crearFaroles(modelo) : null; if (faroles) comunes.uFaroles.value = faroles.textura;
   const piezas = new Map();  // clave de la malla -> { malla, sec, uToca, uAleteo }
 
   const tapar = new T.RawShaderMaterial({ glslVersion: T.GLSL3, vertexShader: SOMBRA, fragmentShader: NADA, side: T.DoubleSide, colorWrite: false });
-  const colorear = COLOR(110 / sombra.hasta);
+  const colorear = COLOR(110 / sombra.hasta), taparHoja = pintura && new T.RawShaderMaterial({ glslVersion: T.GLSL3, vertexShader: SOMBRA_HOJA, fragmentShader: HOJA, uniforms: { uPintura: pintura.uPintura }, side: T.DoubleSide, colorWrite: false });
 
   // `clave` distinta de la de la malla: otra copia de lo mismo (los vagones, el humo). Si trae `sec`, cada copia es una pieza
   // aparte: lleva su línea y al tocarla se abre lo que diga su `sec` en ese momento. Con `partes` conserva además las líneas de adentro
@@ -276,19 +358,19 @@ export function crearCel(lienzo, modelo, lugar = LUGAR) {
   }
   const chica = (pieza) => { const k = 1 / pieza.K; pieza.silueta.matrix.copy(pieza.malla.matrix).scale(new T.Vector3(k, k, k)); pieza.silueta.matrixWorldNeedsUpdate = true; };
   function darSombra(pieza) {  // la sombra la da su silueta, en la versión ligera
-    const s = pieza.silueta = new T.Mesh(pieza.geometrias[1], tapar);
+    const s = pieza.silueta = new T.Mesh(pieza.geometrias[1], pieza.hoja ? taparHoja : tapar);
     s.matrixAutoUpdate = s.frustumCulled = false; s.userData = pieza; chica(pieza); siluetas.add(s);
   }
   function agregar(m, clave = m.k, sec, partes = false) {
     const suelta = m.k.startsWith("bicho "), bicho = suelta ? BICHOS.indexOf(m.k.split(" ")[1]) + 1 || BICHOS.length : 0;
     const uniforms = { ...comunes, uK: { value: 1 / m.K }, uToca: { value: 0 }, uAleteo: { value: bicho === 1 ? .7 : 0 }, uBicho: { value: bicho } };
     if (ciudad) Object.assign(uniforms, { uVentana: { value: new T.Vector4() }, uApaga: { value: 0 }, uPieza: { value: 0 }, uCasas: { value: 0 }, uBrasa: { value: -99 } });
-    const malla = new T.Mesh(m.geometrias[0], new T.RawShaderMaterial({ glslVersion: T.GLSL3, vertexShader: VERTICE, fragmentShader: colorear, uniforms, side: T.DoubleSide, defines: { ...defines, ...(m.k === "campana" && { CAMPANA: 1 }), ...(m.k === lugar.vidrio && { VIDRIO: 1 }) } }));
+    const malla = new T.Mesh(m.geometrias[0], new T.RawShaderMaterial({ glslVersion: T.GLSL3, vertexShader: VERTICE, fragmentShader: colorear, uniforms, side: T.DoubleSide, defines: { ...defines, ...(m.k === "campana" && { CAMPANA: 1 }), ...(m.k === lugar.vidrio && { VIDRIO: 1 }), ...(pintura && { PINTADO: 1, ...(m.hoja && { HOJA: 1 }) }) } }));
     malla.matrixAutoUpdate = false;
     if (m.pose) malla.matrix.fromArray(m.pose);
     (suelta ? sueltas : quietas).add(malla);
     const bola = m.geometrias[0].boundingSphere;
-    const pieza = { malla, K: m.K, suelta, pared: ciudad ? 0 : m.k.startsWith("tierra ") ? -.45 : m.lo[2] < -4 && m.sec ? -.1 : 0, fijo: AL_FINAL[m.k], geometrias: m.geometrias, sec: m.sec, pose: m.pose,
+    const pieza = { malla, K: m.K, suelta, hoja: !!m.hoja, lejania: m.lejania ?? lugar.lejania, pared: ciudad ? 0 : m.k.startsWith("tierra ") ? -.45 : m.lo[2] < -4 && m.sec ? -.1 : 0, fijo: AL_FINAL[m.k] ?? (pintura && SUELO.test(m.k) ? 900 : undefined), geometrias: m.geometrias, sec: m.sec, pose: m.pose,
       centro: m.pose ? new T.Vector3(...m.pose.slice(12, 15)) : bola.center.clone(), radio: ciudad && !suelta ? bola.radius : 0,
       uToca: uniforms.uToca, uAleteo: uniforms.uAleteo, uVentana: uniforms.uVentana, uApaga: uniforms.uApaga, uCasas: uniforms.uCasas, uBrasa: uniforms.uBrasa, uBicho: uniforms.uBicho };
     if (!suelta && !SIN_SOMBRA.has(m.k) && !lugar.sinSombra?.test(m.k)) darSombra(pieza);
@@ -382,7 +464,7 @@ export function crearCel(lienzo, modelo, lugar = LUGAR) {
       const d = x.centro.distanceTo(camara.position) - x.radio;
       // La tierra y sus cámaras solo se ven desde su lado: del otro las tapa el disco
       if (x.pared) x.malla.visible = x.centro.x * camara.position.x + x.centro.y * camara.position.y > x.pared * Math.hypot(x.centro.x, x.centro.y) * Math.hypot(camara.position.x, camara.position.y);
-      x.malla.geometry = x.geometrias[+(d > lugar.lejania && !(x.sec && x.sec === abierta))]; x.malla.renderOrder = x.fijo ?? d;
+      x.malla.geometry = x.geometrias[+(d > x.lejania && !(x.sec && x.sec === abierta))]; x.malla.renderOrder = x.fijo ?? d;
     }
     entintar.uniforms.uPixel.value = 2 * Math.tan(camara.fov * Math.PI / 360) / h;
     render.setRenderTarget(g); render.clear(); render.render(quietas, camara); render.render(sueltas, camara);

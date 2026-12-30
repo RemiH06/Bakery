@@ -71,5 +71,8 @@ def test_la_noche_dice_lo_mismo_que_el_dia():
     crudo = gzip.decompress((MODELOS / "ciudad.bin").read_bytes())
     cab = json.loads(crudo[4:4 + int.from_bytes(crudo[:4], "little")])
     mallas = {m["k"] for m in cab["mallas"]}
-    assert {"faroles meseta 0", "faroles penon 0", "barrio meseta 0", "barrio penon 0"} <= mallas and not mallas & {"cerros", "nubes"}
+    assert {"faroles meseta 0", "faroles penon 0"} <= mallas and not mallas & {"cerros", "nubes"}
+    crudo = gzip.decompress((MODELOS / "siembra.bin").read_bytes())
+    siembra = json.loads(crudo[4:4 + int.from_bytes(crudo[:4], "little")])
+    assert {casa[0] for casa in siembra["casas"]} == {0, 1}  # las casas se siembran al abrir: hay barrio en la meseta y en el peñón
     assert {c[6] for c in cab["clases"] if len(c) > 6} >= {1, 2, 3, 4, 5}

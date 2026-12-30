@@ -5,6 +5,7 @@ import { cargarModelo } from "./modelo.js";
 import { crearCel } from "./cel.js";
 import { crearCamara } from "./camara.js";
 import { crearVisor } from "./visor.js";
+import { cargarPintura } from "./pintura.js";
 
 const RAD = Math.PI / 180, Z = new T.Vector3(0, 0, 1), Y = new T.Vector3(0, 1, 0), MAYUSCULA = .72;  // alto de una letra de tamaño 1
 const TINTA = [.13, .09, .15, 1], VINO = [.49, .13, .22, 1], GIS = [.96, .94, .87, 1], ORO = [.97, .84, .43, 1];
@@ -52,7 +53,8 @@ function valor(pinta, prisa = 2.4) {
 }
 const LUGARES = { mira, afuera, en, escala, giraX, giraZ, giraY, por, tramo, canal, punto, volteo, valor, TINTA, VINO, GIS, ORO, VERDE, ROJO, AMBAR, GRIS, FOCO };
 
-function crearTaller(cel, A) {
+// `tinta`: el pedazo de lavado con el que se pintan las letras que escribe la página: [hoja, x, y, ancho, alto] en pixeles de 2048
+function crearTaller(cel, A, tinta) {
   const letras = new Map(), moldes = new Set();
   let cuenta = 0;
   for (const [k, p] of cel.piezas) {
@@ -86,16 +88,18 @@ function crearTaller(cel, A) {
       decir(texto) {
         texto = String(texto ?? "").toUpperCase().replace(/_/g, "-"); if (!letras.has(",")) texto = texto.replace(/,/g, "."); if (texto === dicho) return this;
         dicho = texto;
-        const V = [], N = [], I = []; let x = 0;
+        const V = [], N = [], I = [], U = []; let x = 0;
         for (const ch of texto) {
           const g = letras.get(ch) ?? letras.get(ch.normalize("NFD")[0]); if (!g) { x += .34; continue; }
-          const a = g.attributes.position.array, b = g.attributes.normal.array, k = V.length / 4, d = 1 / cel.piezas.get("bicho letra A").K;
+          const a = g.attributes.position.array, b = g.attributes.normal.array, k = V.length / 4, d = 1 / cel.piezas.get("bicho letra A").K, corre = k * 37 % 380;
           for (let i = 0; i < a.length; i += 4) V.push(a[i] * d + x, a[i + 1] * d, a[i + 2] * d, a[i + 3]);
+          if (tinta) for (let i = 0; i < a.length; i += 4) U.push((tinta[1] + corre + a[i] * d * 105) / 2048, (tinta[2] + 120 - a[i + 2] * d * 105) / 2048);
           for (const n of b) N.push(n); for (const i of g.index.array) I.push(k + i);
           x += g.boundingBox.max.x + .085;
         }
         W = Math.max(0, x - .085);
         const g = new T.BufferGeometry(); g.setAttribute("position", new T.BufferAttribute(new Float32Array(V), 4)); g.setAttribute("normal", new T.BufferAttribute(new Int8Array(N), 4)); g.setIndex(I);
+        if (tinta) { g.setAttribute("uv", new T.BufferAttribute(new Float32Array(U), 2)); g.setAttribute("capa", new T.BufferAttribute(new Uint8Array(V.length).map((_, i) => i % 4 ? 0 : tinta[0]), 4)); }
         g.boundingSphere = new T.Sphere(new T.Vector3(W / 2, 0, .4), W / 2 + .6);
         if (p) { p.geometrias[0].dispose(); p.geometrias = [g, g]; p.malla.geometry = g; }
         else { p = cel.agregar({ k: "bicho letrero", K: 1, geometrias: [g, g], lo: [0, 0, 0], hi: [W, 0, 1], sec: "" }, `bicho letrero #${cuenta++}`, sec); p.uBicho.value = 0; }
@@ -139,9 +143,11 @@ function crearTaller(cel, A) {
 
 // Lanza si no hay WebGL 2 o no llega el modelo: quien la llama deja la versión en texto
 export async function montarSala(lienzo, id, sala, opciones) {
-  const modelo = await cargarModelo(`/web/modelos/${id}.bin`), A = modelo.archivo, L = A.lugar;
-  const cel = crearCel(lienzo, modelo, { ...L, sinSombra: L.sinSombra && new RegExp(L.sinSombra) }), t = crearTaller(cel, A), vida = sala.crearVida(t, A), V = sala.vistas(A);
+  const modelo = await cargarModelo(`/web/modelos/${id}.bin`), A = modelo.archivo, L = A.lugar, pintura = modelo.capas && cargarPintura(modelo);
+  const cel = crearCel(lienzo, modelo, { ...L, sinSombra: L.sinSombra && new RegExp(L.sinSombra) }, pintura);
+  await pintura?.subir(cel.render);
+  const t = crearTaller(cel, A, modelo.tinta), vida = sala.crearVida(t, A), V = sala.vistas(A);
   const general = { tope: 1.02, ...A.vistas.general, ...V[""] };
-  const visor = crearVisor(lienzo, { ...opciones, cel, camara: crearCamara(cel.camara, { adentro: L.camara }), mover: vida.mover });
+  const visor = crearVisor(lienzo, { lento: 22.2, ...opciones, cel, camara: crearCamara(cel.camara, { adentro: L.camara }), mover: vida.mover });
   return { ...visor, ver: (s, instante) => visor.ver({ ...((s && V[s]) || general), ...vida.vista?.(s) }, instante), datos(d) { vida.datos(d); visor.despertar(); }, vida };
 }

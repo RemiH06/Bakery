@@ -6,6 +6,7 @@
 import * as T from "../../vendor/three-r186/three.module.min.js";
 import { cargarModelo } from "./modelo.js";
 import { crearCel } from "./cel.js";
+import { cargarPintura } from "./pintura.js";
 import { crearCamara } from "./camara.js";
 import { crearVisor } from "./visor.js";
 
@@ -84,7 +85,8 @@ function crearVida(cel, A) {
 
 // Lanza si no hay WebGL 2 o no llega el modelo: quien la llama deja la versión en texto
 export async function montarPozo(lienzo, opciones) {
-  const modelo = await cargarModelo("/web/modelos/archivo.bin"), cel = crearCel(lienzo, modelo, LUGAR), A = modelo.archivo, V = vistas(A), vida = crearVida(cel, A);
-  const visor = crearVisor(lienzo, { ...opciones, cel, camara: crearCamara(cel.camara, { adentro: BORDE }), mover: vida.mover });
+  const modelo = await cargarModelo("/web/modelos/archivo.bin"), pintura = modelo.capas && cargarPintura(modelo), cel = crearCel(lienzo, modelo, LUGAR, pintura), A = modelo.archivo, V = vistas(A), vida = crearVida(cel, A);
+  await pintura?.subir(cel.render);
+  const visor = crearVisor(lienzo, { lento: 22.2, ...opciones, cel, camara: crearCamara(cel.camara, { adentro: BORDE }), mover: vida.mover });
   return { ...visor, ver: (s, instante) => visor.ver(typeof s === "object" ? { ...GENERAL, ...s } : V[s] ?? GENERAL, instante), vida };
 }

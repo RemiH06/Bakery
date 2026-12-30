@@ -86,7 +86,8 @@ JOBS = Path.home() / "bakery-jobs"  # logs de job.ps1
 LATIDOS = Path(os.environ.get("BAKERY_LATIDOS") or (Path.home() / ".bakers" / "latidos" if WINDOWS else "/var/lib/bakery/latidos"))
 PROYECTO_BASE = "bakery"
 TIPOS = {".html": "text/html", ".css": "text/css", ".js": "text/javascript", ".woff2": "font/woff2",
-         ".svg": "image/svg+xml", ".txt": "text/plain", ".bin": "application/octet-stream", ".png": "image/png", ".json": "application/json", ".ogg": "audio/ogg"}  # lo que se sirve de `web/`
+         ".svg": "image/svg+xml", ".txt": "text/plain", ".bin": "application/octet-stream", ".png": "image/png", ".webp": "image/webp", ".avif": "image/avif",
+         ".json": "application/json", ".ogg": "audio/ogg"}  # lo que se sirve de `web/`
 _URL = re.compile(r"https://[\w.-]+(:\d{1,5})?", re.ASCII)  # sin ruta: también entra a la CSP
 _ACCION = threading.Lock()  # una acción a la vez: dos clics seguidos no lanzan dos reinicios
 

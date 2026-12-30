@@ -4,10 +4,12 @@ import { QUIETO } from "./cel.js";
 const ESCALAS = [.5, .6, .75, 1];    // cuánto de la resolución de salida se dibuja; el promedio completa el resto
 const LENTO = 18.6, HOLGADO = 17.2;  // ms por cuadro: menos de 54 por segundo baja la escala; 58 o más deja probar la siguiente
 
+const FIJA = new URLSearchParams(location.search).get("escala")?.match(/^[0-3]$/)?.[0];  // `?escala=0..3`: resolución fija, para medir
+
 // `reducido`: la consulta de prefers-reduced-motion. `tapa()`: el rectángulo de la cédula, o null. `actual()`: lo que ya está abierto.
-// `mover(reloj, dt, quieto, vista)`: lo que se anima; `vista.az` es desde dónde se mira. `tocar(sección)`: un toque sobre algo. `perder()`: el navegador quitó WebGL.
-export function crearVisor(lienzo, { cel, camara, reducido, tapa, actual, mover, tocar, perder }) {
-  let pedido = 0, antes = 0, reloj = 0, pendientes = 0, escala = 2, techo = ESCALAS.length - 1, tiempos = [], encima = "", mirando = false;
+// `mover(reloj, dt, quieto, vista)`: lo que se anima; `vista.az` es desde dónde se mira. `tocar(sección)`: un toque sobre algo. `perder()`: el navegador quitó WebGL. `lento`: otro tope de ms por cuadro.
+export function crearVisor(lienzo, { cel, camara, reducido, tapa, actual, mover, tocar, perder, lento = LENTO }) {
+  let pedido = 0, antes = 0, reloj = 0, pendientes = 0, escala = FIJA ? +FIJA : 2, techo = ESCALAS.length - 1, tiempos = [], encima = "", mirando = false;
 
   function medir() {
     const w = lienzo.clientWidth, h = lienzo.clientHeight, vertical = h > w, r = tapa();
@@ -24,7 +26,8 @@ export function crearVisor(lienzo, { cel, camara, reducido, tapa, actual, mover,
     tiempos.push(ms);
     if (tiempos.length < 60) return;
     const medio = tiempos.reduce((a, b) => a + b) / tiempos.length;
-    if (medio > LENTO && escala > 0) { techo = --escala; tiempos = []; medir(); }
+    if (FIJA) return;
+    if (medio > lento && escala > 0) { techo = --escala; tiempos = []; medir(); }
     else if (tiempos.length >= 240) { const cabe = medio < HOLGADO && escala < techo; tiempos = []; if (cabe) { escala++; medir(); } }
   }
 

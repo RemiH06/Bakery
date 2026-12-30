@@ -11,7 +11,7 @@ uniform float uNoche, uCasas, uBrasa; uniform vec4 uFaro[2]; uniform sampler2D u
 vec3 alumbrado(vec3 claro, float luz, vec3 n, int efecto) {
   vec3 c = mix(vec3(dot(claro, vec3(.30, .55, .15))), claro, .62);
   c = mix(c * vec3(.11, .175, .30) + vec3(.008, .018, .040), c * vec3(.25, .42, .60) + vec3(.010, .030, .062), luz);
-  vec4 F = texture(uFaroles, vP.xy / ${LADO}. + .5); float h = vP.z - F.a, m = max(F.r, max(F.g, F.b));
+  vec4 F = textureLod(uFaroles, vP.xy / ${LADO}. + .5, 0.); float h = vP.z - F.a, m = max(F.r, max(F.g, F.b));
   float q = m * (h > 0. ? 1. - smoothstep(1.3, 4.4, h) : 1. - smoothstep(2.6, 7., -h)) * (n.z > .45 && h > -.35 ? .22 : 1.);  // un techo no ve la lámpara de abajo
   float s = max(fwidth(q), .01); q = .42 * smoothstep(.13 - s, .13 + s, q) + .50 * smoothstep(.42 - s, .42 + s, q);
   vec3 tinte = m > 0. ? F.rgb / m : vec3(1.);
@@ -23,7 +23,7 @@ vec3 alumbrado(vec3 claro, float luz, vec3 n, int efecto) {
   c = mix(c, claro * mix(vec3(1.), tinte, .72) * vec3(1.02, 1.06, 1.06), q);
   if (efecto == 2) c = mix(c, vec3(.60, .72, .98), .45);         // el agua que cae
   if (efecto == 3) {                                             // el río repite, en rayas, la luz de sus orillas
-    vec3 r = vec3(0.); for (int i = 1; i < 6; i++) { float k = float(i) * .045; r += texture(uFaroles, vP.xy * (1. + k) / ${LADO}. + .5).rgb + texture(uFaroles, vP.xy * (1. - k) / ${LADO}. + .5).rgb; }
+    vec3 r = vec3(0.); for (int i = 1; i < 6; i++) { float k = float(i) * .045; r += textureLod(uFaroles, vP.xy * (1. + k) / ${LADO}. + .5, 0.).rgb + textureLod(uFaroles, vP.xy * (1. - k) / ${LADO}. + .5, 0.).rgb; }
     float a = atan(vP.x, -vP.y), o = sin(length(vP.xy) * 9. + sin(a * 21. + uT * .5) * 1.4), t = max(r.r, max(r.g, r.b));
     if (o > .35) c = mix(c, r / max(.001, t) * vec3(1., .88, .70), min(.85, t * .9));
     if (o < -.95 && fract(a * 9. - uT * .05) < .22) c = vec3(.42, .56, .80);
@@ -39,9 +39,19 @@ vec3 deNoche(vec3 claro, float luz, vec3 n, int efecto, out float brillo) {
   } else if (efecto == 1) {                                      // ventanas y focos; las de las casas, según cuánto trabaja su máquina
     float va = vAzar > 0. ? step(vAzar, uCasas) : uVentana.a; brillo = va * (vAzar > 0. ? .55 : va);
     c = mix(vec3(.105, .115, .235), uVentana.rgb, va);
+#ifdef PINTADO
+    c *= trama;
+#endif
   } else if (efecto == 4) {                                      // la campana
     brillo = uVentana.a * uVentana.a * .50; c = mix(vec3(.13, .19, .30), min(vec3(1.), uVentana.rgb * vec3(1.05, 1.20, 1.22)), uVentana.a);
   } else c = alumbrado(claro, luz, n, efecto);
+#ifdef PINTADO
+  // Donde el color lo pone la luz y no la pintura, el lavado se nota igual: más hondo donde hay más pigmento
+  float papel = dot(claro, vec3(.30, .59, .11));
+  if (uBrasa > -90.) c *= mix(.62, 1.55, smoothstep(.02, .42, papel));
+  else if (efecto == 4) c *= mix(vec3(1.), claro * claro * 1.45, .62);
+  else if (efecto == 2) c *= mix(.45, 1.12, smoothstep(.42, .86, papel));
+#endif
   return c;
 }`;
 
@@ -61,7 +71,7 @@ export function crearFaroles(modelo) {
   const postes = [];
   for (const m of modelo.mallas) {
     if (/^faroles/.test(m.k)) for (const { x, y, z } of sueltas(m, modelo.clases)) postes.push({ ...POSTE, x, y, z, lado: m.k.includes("penon") ? "penon" : "meseta" });
-    if (/^barrio/.test(m.k)) {  // a cada ventana le toca un número, siempre el mismo: se prende si su máquina trabaja más que eso
+    if (/^barrio/.test(m.k) && !m.azar) {  // a cada ventana le toca un número, siempre el mismo: se prende si su máquina trabaja más que eso
       const azar = new Float32Array(m.geometrias[0].attributes.position.count);
       for (const { x, y, z, vs } of sueltas(m, modelo.clases)) { const v = max(.001, abs(sin(round(x * 9) * 12.9898 + round(y * 9) * 78.233 + round(z * 9) * 37.7) * 43758.5453) % 1); for (const i of vs) azar[i] = v; }
       for (const g of m.geometrias) g.setAttribute("azar", new T.BufferAttribute(azar, 1));

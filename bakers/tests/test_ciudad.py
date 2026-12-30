@@ -91,6 +91,17 @@ def test_una_maquina_callada_apaga_su_mitad(reglas):
     assert not reglas["vacia"]["pendientes"] and set(reglas["vacia"]["animos"]) == set(c["animos"])
 
 
+def test_cada_modelo_tiene_su_pintura():
+    """Las hojas de acuarela que pide cada `.bin` existen y el servidor las entrega; si falta una, la escena no abre."""
+    servidos, pedidas = agente.estaticos(WEB), set()
+    for x in (WEB / "modelos").glob("*.bin"):
+        crudo = gzip.decompress(x.read_bytes())
+        cab = json.loads(crudo[4:4 + int.from_bytes(crudo[:4], "little")])
+        assert x.stem == "siembra" or cab["capas"], x.name  # la siembra usa las de la ciudad
+        pedidas |= {f"modelos/capas/{n}" for n in [*cab.get("capas", []), cab.get("grano")] if n}
+    assert pedidas == {x for x in servidos if x.startswith("modelos/capas/")}  # ni falta una ni se queda una vieja
+
+
 def test_el_modelo_trae_todos_los_edificios():
     """Cada edificio de la lista se puede tocar y tiene su lugar en `ciudad.bin`, y nada del modelo se queda sin cédula."""
     crudo = gzip.decompress((WEB / "modelos" / "ciudad.bin").read_bytes())
