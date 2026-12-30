@@ -1,5 +1,5 @@
-"""Puente del panel a Yutubify (`23.Yutubify`), para la subpestaña "Videos" de la hoja "Cola": las listas de YouTube que
-se descargan para verlas, no para analizarlas.
+"""Puente del panel a Yutubify (`23.Yutubify`), para la subpestaña "Videos" de la hoja "Cola": las listas de YouTube, o
+de canciones de Spotify, que se descargan para verlas o escucharlas, no para analizarlas.
 
 Yutubify corre en la máquina del panel, se publica aparte en el tailnet y de ahí salen los videos y los audios; por
 aquí solo pasan las listas y la cola. Se le reenvía quién está en el panel (`Tailscale-User-Login`), así que decide con su propia lista
@@ -13,7 +13,7 @@ from urllib import error, request
 URL = "http://127.0.0.1:8023"
 LISTA = re.compile(r"[\w-]{2,64}", re.ASCII)  # el mismo que en Yutubify: va en la ruta
 CALIDADES = (0, 480, 720, 1080, 4320)  # 0 es solo el audio, y 4320, la mejor que haya
-ESPERA = 90  # segundos: leer de YouTube una lista de cientos de videos tarda
+ESPERA = 90  # segundos: leer una lista de cientos de videos tarda
 _ABRIR = request.build_opener(request.ProxyHandler({})).open
 
 
