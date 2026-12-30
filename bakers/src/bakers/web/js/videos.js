@@ -87,7 +87,7 @@ export function crear(raiz) {
     return el("li", {},
       el("div", { class: "fila" }, enlace(`${base}#/lista/${l.id}`, l.titulo),
         el("span", { class: `insignia ${l.errores ? "e-fallido" : l.listos === l.total ? "e-analizado" : l.en_cola ? "e-bajado" : "e-pendiente"}` },
-          l.errores ? `${l.errores} con error` : l.listos === l.total ? "completa" : l.en_cola ? `${l.en_cola} en cola` : "sin descargar")),
+          l.errores ? `${l.errores} con error` : l.listos === l.total ? "completa" : l.en_cola ? `${l.en_cola} en cola` : l.listos ? `${faltan === 1 ? "falta" : "faltan"} ${faltan}` : "sin descargar")),
       el("span", { class: "tenue" }, [l.canal, `${l.listos} de ${cuantos(l.total, "video")}`, `${l.calidad}p`, l.bytes ? peso(l.bytes) : null].filter(Boolean).join(" · ")),
       el("div", { class: "fila" },
         faltan > 0 ? orden("descargar", `Descargar ${faltan === 1 ? "el que falta" : `los ${faltan} que faltan`} (${peso(l.por_bajar)})`,
