@@ -24,7 +24,7 @@ export function crear(raiz) {
   const aviso = el("span", { role: "status" });
   const listas = el("ul", { class: "items" });
   const url = el("input", { id: "v-enlace", type: "url", required: true, autocomplete: "off", inputmode: "url",
-    placeholder: "https://www.youtube.com/playlist?list=…" });
+    placeholder: "Pega aquí el enlace" });
   const calidad = el("select", { id: "v-calidad" },
     CALIDADES.map(([v, t]) => el("option", { value: v }, t)));
   let elegida = calidad.value;
@@ -64,7 +64,7 @@ export function crear(raiz) {
   } },
     el("p", { class: "ayuda" }, "Se guarda en Pixilate y se ve o se escucha desde cualquier equipo con Tailscale. Para tenerla sin conexión, descarga la lista completa en un ZIP. De una lista pública de Spotify se guardan las canciones con su artista, álbum y portada; si alguna no se encuentra con seguridad, te pregunta cuál es."),
     el("div", { class: "indicadores" },
-      el("div", {}, el("label", { for: "v-enlace" }, "Enlace de la lista"), url),
+      el("div", {}, el("label", { for: "v-enlace" }, "Enlace de la lista, de YouTube o de Spotify"), url),
       el("div", {}, el("label", { for: "v-calidad" }, "Qué guardar"), calidad)),
     el("div", { class: "fila" }, guardar, aviso));
 
