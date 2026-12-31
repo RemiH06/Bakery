@@ -342,8 +342,18 @@ def test_reintentar_por_tipo(monkeypatch, reloj, tmp_path):
     assert cola.reintentar("enlace") == {"reintentados": 1, "en_cola": 1}
     assert cola.bajar()["conteo"] == {"bajado": 1, "fallido": 1}
     assert cola.reintentar() == {"reintentados": 1, "en_cola": 1}
-    assert cola._leer()["items"]["BBB"]["intentos"] == 0
+    assert cola._leer()["items"]["BBB"]["intentos"] == cola.STRIKES - 1  # una oportunidad más, sin contar al freno
     assert cola.bajar()["conteo"] == {"bajado": 2}
+
+
+def test_reintentar_muertos_no_dispara_el_freno(monkeypatch, reloj, tmp_path):
+    monkeypatch.setattr(cola, "REVISAR", 10**6)
+    muertos = ["M1", "M2", "M3"]
+    _descargas(monkeypatch, tmp_path, {m: ["HTTP Error 400: Bad Request"] * 9 for m in muertos})
+    cola.agregar(_enlaces(tmp_path, *(f"https://www.instagram.com/reel/{m}/" for m in muertos)))
+    cola._cambiar(lambda e: [e["items"][m].update(estado="fallido", intentos=cola.STRIKES, error="HTTP Error 400") for m in muertos])
+    assert cola.reintentar("bloqueo")["reintentados"] == 3
+    assert cola.bajar()["conteo"] == {"fallido": 3} and not cola._leer().get("bloqueos_seguidos")
 
 
 def test_reintentar_analisis_vuelve_a_bajado(reloj):

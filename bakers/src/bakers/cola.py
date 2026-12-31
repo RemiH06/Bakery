@@ -427,7 +427,9 @@ def _bajar(tope: int | None, seguir: bool) -> dict:
 
 def reintentar(tipo: str | None = None) -> dict:
     """Regresa los fallidos a la cola, todos o los de un tipo: "enlace" o "bloqueo" vuelven a pendiente,
-    "analisis" (bajado, pero la visión falló dos veces) vuelve a bajado. Los intentos empiezan de cero."""
+    "analisis" (bajado, pero la visión falló dos veces) vuelve a bajado, con sus intentos de análisis en cero. Los
+    que vuelven a pendiente tienen una oportunidad más (STRIKES - 1) y siguen siendo enlaces que ya fallaron: van por
+    los turnos de `_reintento` y no cuentan al freno. Con cero, una tanda de enlaces muertos lo disparaba."""
     cuenta = {"reintentados": 0}
 
     def fn(e: dict) -> None:
@@ -440,7 +442,7 @@ def reintentar(tipo: str | None = None) -> dict:
             if suyo == "analisis":
                 i.update(estado="bajado", intentos_analisis=0)
             else:
-                i.update(estado="pendiente", intentos=0)
+                i.update(estado="pendiente", intentos=STRIKES - 1)
             cuenta["reintentados"] += 1
 
     e = _cambiar(fn)
