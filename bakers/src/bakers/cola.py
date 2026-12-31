@@ -708,7 +708,9 @@ def _clasificar(destino: str, ruta_clases: str | None, trabajo: dict) -> None:
             else:
                 clase = asignadas[k]
                 nombre = f"{b['visto']}-{reel._slug(datos[k]['cuenta'])}-{reel._slug(b['tema'])}.md"
-                nota = clases.archivar(b, clase, tabla, carpeta, nombre)
+                # Lo que Remi escribió junto al enlace (a qué texto suyo va la idea) se queda en la nota, como en la bandeja
+                pista = [f"pista: {json.dumps(p, ensure_ascii=False)}"] if (p := _pista(e["items"][k])) else []
+                nota = clases.archivar(b, clase, tabla, carpeta, nombre, ["tipo: inspiración", *pista])
 
             def anotar(e: dict, k=k, clase=clase, nota=nota) -> None:
                 e["items"][k].update(estado="analizado", clase=clase, nota=str(nota) if nota else None,

@@ -132,6 +132,9 @@ def test_analizar_clasifica_escribe_y_borra(monkeypatch, tmp_path, carpeta):
     assert diseno.startswith("---\ntipo: inspiración\nclase: diseno\n---\n# Paleta\n")
     assert "- Destino: [[37.iroFactory|iroFactory]]" in diseno and "## Descripción visual" in diseno
     assert "- Material" in diseno and (tmp_path / "reels" / "AAA").is_dir()  # diseño conserva
+    # Lo que Remi escribió junto al enlace se queda en la nota, para saber a qué texto suyo va
+    assert (carpeta / "2026-11-09-cuenta-poder.md").read_text("utf-8").startswith(
+        '---\ntipo: inspiración\npista: "Política"\nclase: critica\n---\n')
 
     critica = (carpeta / "2026-11-09-cuenta-poder.md").read_text("utf-8")
     assert "## Texto completo\n- [00:01] hola\n- [00:04] y adiós" in critica
