@@ -21,8 +21,9 @@ def main() -> None:
     cl = sub.add_parser("cola", help="descargas de reels en cola: bajar despacio, analizar después")
     cs = cl.add_subparsers(dest="accion", required=True)
     cs.add_parser("agregar", help="enlaces de un archivo, uno por renglón").add_argument("archivo")
-    cs.add_parser("bajar", help="solo descarga, días seguidos").add_argument(
-        "--tope", type=int, help=f"descargas por día (por defecto, una al azar entre {cola.TOPE[0]} y {cola.TOPE[1]} cada día)")
+    cb = cs.add_parser("bajar", help="solo descarga, días seguidos")
+    cb.add_argument("--tope", type=int, help=f"descargas por día (por defecto, una al azar entre {cola.TOPE[0]} y {cola.TOPE[1]} cada día)")
+    cb.add_argument("--seguir", action="store_true", help="con la cola vacía, espera enlaces nuevos en vez de terminar")
     ca = cs.add_parser("analizar", help="`reel` sobre lo ya bajado y clase a cada pieza, sin tocar Instagram")
     ca.add_argument("-d", "--destino", required=True, help="carpeta de notas (con la nota de clases)")
     ca.add_argument("--lote", type=int, default=cola.LOTE)
@@ -70,7 +71,7 @@ def main() -> None:
         elif a.cmd == "cola" and a.accion == "panel":
             return panel.servir(a.puerto, a.logs, a.bandeja, a.notas, a.doll)
         elif a.cmd == "cola":
-            res = {"agregar": lambda: cola.agregar(a.archivo), "bajar": lambda: cola.bajar(a.tope),
+            res = {"agregar": lambda: cola.agregar(a.archivo), "bajar": lambda: cola.bajar(a.tope, a.seguir),
                    "analizar": lambda: cola.analizar(a.destino, a.lote, a.modelo, a.min_libre, a.clases),
                    "reclasificar": lambda: cola.reclasificar(a.destino, a.clases, a.revisar), "estado": cola.estado,
                    "reintentar": lambda: cola.reintentar(a.tipo), "reanudar": cola.reanudar,

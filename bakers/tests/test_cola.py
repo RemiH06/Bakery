@@ -177,6 +177,24 @@ def test_el_tope_se_sortea_cada_dia(monkeypatch, reloj, tmp_path):
     assert list(por_dia.values()) == [15, 19, 6] and cola.estado()["tope"] == 17
 
 
+def test_con_seguir_espera_enlaces_nuevos(monkeypatch, reloj, tmp_path):
+    llamadas = _descargas(monkeypatch, tmp_path, {})
+    vueltas = []
+
+    def dormir(t, antes=cola._dormir_hasta):
+        antes(t)
+        vueltas.append(t)
+        if len(vueltas) == 2:  # la cola vacía no lo termina: llega un enlace mientras espera
+            cola.agregar(_enlaces(tmp_path, "https://www.instagram.com/reel/AAA/"))
+        if llamadas:
+            raise KeyboardInterrupt
+
+    monkeypatch.setattr(cola, "_dormir_hasta", dormir)
+    with pytest.raises(KeyboardInterrupt):
+        cola.bajar(seguir=True)
+    assert llamadas == ["AAA"]
+
+
 def test_un_solo_bajar_a_la_vez(reloj):
     with cola._candado():
         with pytest.raises(BakerError, match="corriendo"):
@@ -478,7 +496,7 @@ def test_avisa_bloqueos_y_freno_pero_no_los_viejos(monkeypatch, reloj, tmp_path)
 def test_avisa_si_bajar_se_cae(monkeypatch, reloj, tmp_path):
     avisos = []
     monkeypatch.setattr(cola, "_avisar", lambda *a: avisos.append(a))
-    monkeypatch.setattr(cola, "_bajar", lambda tope: 1 / 0)
+    monkeypatch.setattr(cola, "_bajar", lambda *a: 1 / 0)
     with pytest.raises(ZeroDivisionError):
         cola.bajar()
     assert avisos and avisos[0][0] == "La cola de reels se cayó"

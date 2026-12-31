@@ -317,18 +317,19 @@ def _avisar(titulo: str, mensaje: str, prioridad: str = "high") -> None:
         agente.avisar(agente.Config("cola", ntfy=NTFY), titulo, mensaje, prioridad, "rotating_light")
 
 
-def bajar(tope: int | None = None) -> dict:
+def bajar(tope: int | None = None, seguir: bool = False) -> dict:
     """Solo descarga (sin modelos), hasta vaciar la cola. Corre días seguidos; matarlo es seguro. Avisa por ntfy si
-    se detiene Instagram (cuenta suspendida, freno), de cada bloqueo que cuenta al freno y si `bajar` se cae."""
+    se detiene Instagram (cuenta suspendida, freno), de cada bloqueo que cuenta al freno y si `bajar` se cae. Con
+    `seguir`, la cola vacía no lo termina: espera enlaces nuevos (así corre la tarea `cola`)."""
     try:
-        return _bajar(tope)
+        return _bajar(tope, seguir)
     except Exception as err:
         if "corriendo" not in str(err):  # otro `bajar` ya tiene el candado: no se cayó nada
             _avisar("La cola de reels se cayó", f"{type(err).__name__}: {err}"[-300:], "urgent")
         raise
 
 
-def _bajar(tope: int | None) -> dict:
+def _bajar(tope: int | None, seguir: bool) -> dict:
     navegador = core.BAKERS["reel"]["navegador"]
     dicho = None  # última espera anunciada: se revisa cada REVISAR s y no hace falta repetirla
     with _candado():
@@ -336,8 +337,14 @@ def _bajar(tope: int | None) -> dict:
             e = _leer()
             pendientes = [k for k, i in e["items"].items() if i["estado"] == "pendiente"]
             if not pendientes:
-                print(f"[cola] nada pendiente ({_ahora():%Y-%m-%d %H:%M})", flush=True)
-                return estado()
+                if not seguir:
+                    print(f"[cola] nada pendiente ({_ahora():%Y-%m-%d %H:%M})", flush=True)
+                    return estado()
+                if dicho != "vacía":
+                    print(f"[cola] nada pendiente ({_ahora():%Y-%m-%d %H:%M}): espera enlaces nuevos", flush=True)
+                    dicho = "vacía"
+                _dormir_hasta(_ahora() + timedelta(seconds=REVISAR))
+                continue
             if "bajar" in e.get("pausadas", {}):
                 if dicho != (aviso := "[cola] descargas en pausa: `baker cola continuar bajar`"):
                     print(aviso, flush=True)

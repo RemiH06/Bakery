@@ -23,6 +23,7 @@ Configuración (TOML, fuera del repo: trae nombres del tailnet), en `~/.bakers/a
     origenes = ["https://<panel>.ts.net:8093"]
     servicios = ["adguardhome"]       # Linux: unidades que se muestran; Windows: filtro (vacío = todas las bakery-*)
     acciones = ["adguardhome"]
+    siempre = ["cola"]                # servicios que deben estar corriendo: avisa si uno lleva CAIDA s detenido o falta
     ntfy = "/etc/bakery-agente.ntfy"  # opcional: NTFY_URL y NTFY_TOKEN del tema `bakery` (ntfy-setup.sh)
     pagina = "/opt/bakery-agente/web" # opcional: sirve también la página del panel (la copia agente-setup.sh)
     panel = "https://<pixilate>.<tailnet>.ts.net:8093"  # con `pagina`: a quién pide cola, notas, Doll y Wicker
@@ -122,6 +123,7 @@ class Config:
     tabularium: str = ""  # la dirección de su MCP, para el Archivo de Bakerland
     adguard: Path | None = None
     carpetas: tuple[tuple[str, tuple[Path, ...]], ...] = ()  # (nombre, rutas), en el orden del archivo
+    siempre: tuple[str, ...] = ()  # servicios que deben estar corriendo (`revisar_servicios`)
 
 
 def _comandos(datos: dict, seccion: str, ruta: Path) -> dict[str, tuple[str, ...]]:
@@ -202,7 +204,8 @@ def cargar(ruta: Path | None = None) -> Config:
                   Path(ntfy).expanduser() if ntfy else None, despliegues=_comandos(datos, "despliegues", ruta), usa=tuple(usa),
                   tuneles=tuneles, puertos=puertos, vigila=tuple(x.lower() for x in lista("vigila", NOMBRE)),
                   pagina=Path(pagina) if pagina else None, panel=panel, tabularium=tabularium,
-                  adguard=Path(adguard).expanduser() if adguard else None, carpetas=tuple(carpetas))
+                  adguard=Path(adguard).expanduser() if adguard else None, carpetas=tuple(carpetas),
+                  siempre=lista("siempre", NOMBRE))
 
 
 def _correr(argv: list[str], timeout: int = 30) -> str:
@@ -882,6 +885,34 @@ def revisar(cfg: Config, ahora: float | None = None) -> list[str]:
 
 CAIDA = 600  # s sin conexión antes de avisar: un reinicio no es una caída
 _sin_conexion: dict[str, float] = {}  # máquina -> desde cuándo se ve así
+_detenidos: dict[str, float] = {}  # servicio de `siempre` -> desde cuándo no corre
+
+
+def revisar_servicios(cfg: Config, ahora: float | None = None) -> list[str]:
+    """Avisa si uno de `siempre` lleva CAIDA s sin correr (o ya no está registrado: `job.ps1 stop` lo borra), y cuando
+    regresa. El 2026-12-30 la cola salió al quedarse vacía y nadie se enteró."""
+    if not cfg.siempre:
+        return []
+    ahora = time.time() if ahora is None else ahora
+    estados = {s["nombre"]: s for s in servicios(cfg)}
+    enviados = []
+    for nombre in cfg.siempre:
+        clave, s = f"servicio.{nombre}", estados.get(nombre)
+        if s and s["estado"] in ("activo", "arrancando"):
+            _detenidos.pop(clave, None)
+            if _avisados.pop(clave, None):
+                titulo = f"Bakery: {nombre} corre otra vez en {cfg.nombre}"
+                if avisar(cfg, titulo, s["detalle"], "default", "white_check_mark"):
+                    enviados.append(titulo)
+            continue
+        if ahora - _detenidos.setdefault(clave, ahora) < CAIDA or clave in _avisados:
+            continue
+        titulo = f"Bakery: {nombre} no está corriendo en {cfg.nombre}"
+        detalle = f"{s['estado']}, {s['detalle']}; desde {s['desde'] or '?'}" if s else "no está registrado"
+        if avisar(cfg, titulo, detalle):  # si no sale, se intenta en la siguiente revisión
+            _avisados[clave] = "detenido"
+            enviados.append(titulo)
+    return enviados
 
 
 def _en_linea() -> dict[str, bool] | None:
@@ -987,7 +1018,7 @@ def vigilar(cfg: Config) -> None:
     """Revisa los latidos y las máquinas vecinas cada CADA_REVISION s en un hilo aparte (agente suelto y panel)."""
     def vuelta():
         while True:
-            for f in (revisar, revisar_maquinas):
+            for f in (revisar, revisar_maquinas, revisar_servicios):
                 try:
                     f(cfg)
                 except Exception as e:  # una revisión rota no debe tumbar al agente: se reporta y se sigue

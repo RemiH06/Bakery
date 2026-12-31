@@ -591,6 +591,23 @@ def test_aviso_de_maquina_sin_conexion(monkeypatch):
     assert agente.revisar_maquinas(cfg, 3800) == []
 
 
+def test_aviso_de_servicio_que_no_corre(monkeypatch):
+    monkeypatch.setattr(agente, "_avisados", {})
+    monkeypatch.setattr(agente, "_detenidos", {})
+    lista, enviados = [{"nombre": "cola", "estado": "activo", "detalle": "corriendo", "desde": None}], []
+    monkeypatch.setattr(agente, "servicios", lambda cfg: lista)
+    monkeypatch.setattr(agente, "avisar", lambda cfg, titulo, *a, **k: enviados.append(titulo) or True)
+    cfg = agente.Config("pixi", siempre=("cola", "panel"), ntfy=agente.Path("x"))
+    assert agente.revisar_servicios(cfg, 1000) == []  # el panel no existe: espera CAIDA antes de avisar
+    lista[0].update(estado="detenido", detalle="terminó bien")
+    assert agente.revisar_servicios(cfg, 1700) == ["Bakery: panel no está corriendo en pixi"]
+    assert agente.revisar_servicios(cfg, 2400) == ["Bakery: cola no está corriendo en pixi"]
+    assert agente.revisar_servicios(cfg, 3000) == []  # una sola vez
+    lista[0]["estado"] = "activo"
+    assert agente.revisar_servicios(cfg, 3300) == ["Bakery: cola corre otra vez en pixi"]
+    assert agente.revisar_servicios(agente.Config("pixi"), 9000) == []  # sin `siempre`, ni pregunta
+
+
 def test_en_linea_lee_tailscale(monkeypatch):
     estado = {"Self": {"Online": True}, "Peer": {"k": {"DNSName": "Pixi.red.ts.net.", "Online": True}, "j": {"DNSName": "tel.red.ts.net."}}}
     monkeypatch.setattr(agente, "_correr", lambda *a: json.dumps(estado))

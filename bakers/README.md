@@ -65,7 +65,7 @@ Para lotes grandes (cientos de reels), bajar y analizar van separados: Instagram
 
 ```powershell
 uv run baker cola agregar links.txt                # uno por renglón; quita el ?stkn=, guarda "Etiqueta: " y el último "# Sección"
-uv run baker cola bajar                            # solo descarga; corre días seguidos (BAKERS_NAVEGADOR=firefox:<carpeta> fija el perfil)
+uv run baker cola bajar --seguir                   # solo descarga; corre días seguidos y, vacía, espera enlaces (BAKERS_NAVEGADOR=firefox:<carpeta> fija el perfil)
 uv run baker cola estado                           # bajados, pendientes, fallidos y próximo intento
 uv run baker cola reintentar [--tipo enlace|bloqueo|analisis]   # fallidos de vuelta a la cola, intentos en cero
 uv run baker cola reanudar                         # quita la pausa de Instagram (la del freno o una a mano)
@@ -87,7 +87,7 @@ uv run baker cola reclasificar -d <carpeta de notas>   # clase y plantilla para 
 **La cola vive en Pixilate** (desde el 2026-11-05; antes en Aerilate): siempre está prendida y ahí corren los modelos, así que la laptop puede dormir. Necesita Firefox con la sesión de Instagram iniciada (las cookies se leen del perfil aunque Firefox esté cerrado), `ffmpeg`, `yt-dlp` y `gallery-dl`. Dos tareas de [`remote/windows/job.ps1`](../remote/windows/job.ps1), registradas desde PowerShell de administrador o por SSH con una cuenta de administrador (S4U lo pide):
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File ..\remote\windows\job.ps1 start cola . "uv run baker cola bajar" -AtStartup
+powershell -NoProfile -ExecutionPolicy Bypass -File ..\remote\windows\job.ps1 start cola . "uv run baker cola bajar --seguir" -AtStartup
 powershell -NoProfile -ExecutionPolicy Bypass -File ..\remote\windows\job.ps1 start analizar . "<script local>" -Cada 10 -Baja
 powershell -NoProfile -ExecutionPolicy Bypass -File ..\remote\windows\job.ps1 log cola
 ```
